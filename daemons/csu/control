@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+'''LRIS2 csu-control daemon: the CSU as slits on rows, driven through the csu-hardware daemon'''
+import argparse
+import sys
+
+from libby import Client
+from libby.errors import LibbyError
+
+from lris2.daemon import Lris2Daemon
+
+from csu_control import DEFAULT_VELOCITY_MM_S, ControlKeywords
+from csu_geometry import OPENING_MM, SlitGeometry
+from csu_hardware_client import HardwareClient
+
+
+class CsuControl(Lris2Daemon):  # pylint: disable=W0223
+    '''User-facing daemon for the LRIS2 configurable slit unit'''
+
+    group_id = "lris2"
+    topics = {}
+
+    def on_start(self):
+        '''Build the rows from placement and register the control keywords'''
+        geometry = SlitGeometry.from_placement(
+            self.get_config("placement"),
+            opening_mm=float(self.get_config("geometry.opening_mm", OPENING_MM)),
+            center_mm=self.get_config("geometry.center_mm", None))
+        hardware = HardwareClient(Client(self.libby),
+                                  self.get_config("hardware_peer", "lris2.csu-hardware"))
+        velocity = float(self.get_config("geometry.velocity_mm_s", DEFAULT_VELOCITY_MM_S))
+        ControlKeywords(hardware, geometry, (LibbyError, OSError),
+                        velocity).register(self.keyword_registry)
+        self.logger.info("csu-control serving %d rows with %d bars placed", geometry.rows,
+                         len(geometry.bars))
+
+
+def main():
+    '''Parse arguments and serve until stopped'''
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-c", "--config", required=True, help="daemon config YAML")
+    parser.add_argument("-d", "--daemon-id", help="override peer_id")
+    args = parser.parse_args()
+    CsuControl.from_config_file(args.config, args.daemon_id).serve()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

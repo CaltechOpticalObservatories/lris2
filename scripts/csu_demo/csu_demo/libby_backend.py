@@ -1,4 +1,4 @@
-"""coo-ethercat axis backend that drives the bars through the ``lris2.csu`` daemon."""
+"""coo-ethercat axis backend that drives the bars through the ``lris2.csu-hardware`` daemon."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def bar_number(axis: AxisConfig) -> int:
 class LibbyBackend:
     """Axis backend speaking to the CSU daemon's keywords instead of the PLC."""
 
-    def __init__(self, client: KeywordClient, peer: str = "lris2.csu",
+    def __init__(self, client: KeywordClient, peer: str = "lris2.csu-hardware",
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._client = client
         self._peer = peer

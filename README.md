@@ -71,7 +71,6 @@ This repo uses submodules under `src/driver/`:
 |-----------|------|--------|
 | coo-ethercat | `src/driver/coo_ethercat` | `lris2.driver.coo_ethercat` |
 | galil | `src/driver/galil` | `galil` (needs the `galil` extra) |
-| lris2-csu | `src/driver/lris2_csu` | `lris2.driver.lris2_csu` |
 | pdu | `src/driver/pdu` | `lris2.driver.pdu.src` |
 | sunpower | `src/driver/sunpower` | `lris2.driver.sunpower` |
 
@@ -132,31 +131,55 @@ For running daemons as services, see [`systemd/README.md`](systemd/README.md).
 
 ## The CSU
 
-`daemons/csu/csu` serves the configurable slit unit as `lris2.csu`: each bar's
-position, velocity, enable, halt and fault, plus drive telemetry (board
-temperature, I2t, current, supply). It drives the PLC motion server over ADS
-through coo-ethercat. While the PLC is unreachable, bar keywords fail at once
-and `plcstate` reads `unreachable`.
-Bar and telemetry keywords accept readings up to 0.5 s old, cached in
-coo-ethercat, so a dump of every keyword reads the PLC and each drive object
-once; any write clears the cache.
+Two daemons serve the configurable slit unit:
+
+- `lris2.csu-hardware` (`daemons/csu/hardware`): every bar's position,
+  velocity, enable, halt, home and fault, plus drive telemetry (board
+  temperature, I2t, current, supply), for engineering, telemetry and debugging.
+  It drives the PLC motion server over ADS through coo-ethercat. While the PLC
+  is unreachable, bar keywords fail at once and `plcstate` reads `unreachable`.
+  Bar and telemetry keywords accept readings up to 0.5 s old, cached in
+  coo-ethercat, so a dump of every keyword reads the PLC and each drive object
+  once; any write clears the cache.
+- `lris2.csu-control` (`daemons/csu/control`): the CSU as slits on rows, for
+  the slitmask GUI and observers. It moves bars only through csu-hardware.
+
+```bash
+uv run daemons/csu/hardware -c config/csu/csu_hardware.yaml
+uv run daemons/csu/control -c config/csu/csu_control.yaml
+libby modify lris2.csu-control.mask '{"5": [0.0, 20.0], "1": [5.0, 250.0]}'
+```
+
+csu-control's keywords:
+
+| Keyword | Does |
+|---|---|
+| `mask` | Every slit as JSON `{row: [x mm, width mm]}`; a write moves the placed bars of each row named |
+| `rows` | Rows of the CSU, numbered from 1 at the top |
+| `velocity` | Bar velocity in mm/s for mask moves |
+| `calibrate` | Home every placed bar |
+| `reset` | Clear the fault of every faulted placed bar |
+| `stop` | Stop every bar |
+| `state` | `idle`, `moving`, `homing`, `fault` or `unreachable` |
+| `ismoving` | Any bar is moving |
+| `status` | Each row's slit and its left and right bar's position, motion and fault |
+
+A mask uses the slitmask GUI's coordinates: `x` is the slit center measured
+from the CSU center, and `row` is the GUI's `bar_id + 1`. The left and right bar
+of a row form a pair, from `placement` in `config/csu/csu_control.yaml`; a row
+with only one bar placed still makes a slit, open to the far end of the 260 mm
+opening. A mask is checked before any bar moves: every slit must lie inside the
+opening and need only placed bars, and none of its bars may be moving or
+faulted.
 
 The PLC program's source is `plc/MotionServer.st`. After editing it, run
 `python plc/gen_tc.py` to regenerate the object files in
 `plc/csu-motion-server/`, then `plc/setup-csu.ps1 -Activate` on the XAE PC to
 install and activate them.
 
-```bash
-uv run daemons/csu/csu -c config/csu/csu.yaml
-libby modify lris2.csu.positionvalue6 -260.0
-```
-
 The browser demo in [`scripts/csu_demo`](scripts/csu_demo/README.md) drives the
-bars through `lris2.csu`.
-
-`hardware.master` in the config picks the EtherCAT master: `twincat`, the PLC
-over ADS, or `pysoem`, this host as soft master on a dedicated NIC. Switching
-is a cable move and a restart; see [`systemd/README.md`](systemd/README.md#the-csus-ethercat-master).
+bars through `lris2.csu-hardware` and lays them out from csu-control's
+`placement`.
 
 ## Testing
 

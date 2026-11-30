@@ -22,10 +22,10 @@ from libby.keyword_registry import KeywordRegistry
 
 
 def load_daemon() -> Any:
-    """Import the extensionless daemons/csu/csu script as a module, beside its own modules."""
+    """Import the extensionless daemons/csu/hardware script as a module, beside its own modules."""
     folder = Path(__file__).parent.parent / "daemons" / "csu"
     sys.path.insert(0, str(folder))
-    path = folder / "csu"
+    path = folder / "hardware"
     loader = importlib.machinery.SourceFileLoader("csu_daemon", str(path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
@@ -79,7 +79,7 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 2.0) -> None:
 
 
 def test_every_bar_gets_its_keywords(keywords: dict[str, Keyword]) -> None:
-    per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset",
+    per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset", "home",
                *(item.keyword for item in TELEMETRY)}
     expected = {f"{name}{n}" for name in per_bar for n in (0, 6)} | {"ismoving", "halt", "status", "telemetry"}
     assert set(keywords) == expected
@@ -168,7 +168,7 @@ def test_link_down_fails_every_bar_keyword_at_once(axes: AxisSet) -> None:
         assert reply["ok"] is False and "PLC unreachable" in reply["error"]
 
 
-CSU_CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu.yaml"
+CSU_CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu_hardware.yaml"
 
 
 def load_csu_config() -> dict[str, Any]:
@@ -178,24 +178,32 @@ def load_csu_config() -> dict[str, Any]:
     return config
 
 
-@pytest.mark.parametrize("master", ["twincat", "pysoem"])
-def test_csu_config_parses_under_either_master(master: str) -> None:
-    config = load_csu_config()
-    topology = csu.csu_topology(config["topology"], config["transports"], master, sim=False)
-    assert topology.backend.value == master
+def test_csu_config_parses_under_twincat() -> None:
+    topology = csu.csu_topology(load_csu_config()["topology"], sim=False)
+    assert topology.backend is Backend.TWINCAT
     assert len(topology.axes) == 23
-    assert all(axis.slave_index == int(axis.name.split("-")[1]) for axis in topology.axes)
+    assert all(axis.plc_index == int(axis.name.split("-")[1]) + 1 for axis in topology.axes)
+    assert topology.axes[0].require_station_address() == 1001
     assert topology.axes[0].units.to_increments(1.0) == 10000
 
 
-def test_sim_ignores_the_master() -> None:
-    config = load_csu_config()
-    topology = csu.csu_topology(config["topology"], config["transports"], "pysoem", sim=True)
+def test_sim_ignores_the_transport() -> None:
+    topology = csu.csu_topology(load_csu_config()["topology"], sim=True)
     assert topology.backend is Backend.SIM
 
 
-def test_every_master_has_an_opener() -> None:
-    assert set(csu.OPENERS) == set(Backend)
+def test_the_plc_and_the_simulator_have_openers() -> None:
+    assert set(csu.OPENERS) == {Backend.SIM, Backend.TWINCAT}
+
+
+def test_home_zeroes_an_enabled_bar(axes: AxisSet, keywords: dict[str, Keyword]) -> None:
+    """home starts the bar's homing sequence, which the simulator finishes at once."""
+    keywords["isenabled0"].handle({"value": True})
+    keywords["velocity0"].handle({"value": 50.0})
+    assert keywords["positionvalue0"].handle({"value": 5.0}).get("ok", True)
+    wait_for(lambda: axes.axis("CSU-0").position == pytest.approx(5.0))
+    assert keywords["home0"].handle({"value": True}).get("ok", True)
+    assert axes.axis("CSU-0").position == pytest.approx(0.0)
 
 
 def counted_sum_reads(axes: AxisSet, monkeypatch: pytest.MonkeyPatch) -> list[int]:

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lris2-csu-demo"
 version = "0.1.0"
-description = "Browser demo of the LRIS2 CSU prototype, driven through the lris2.csu daemon"
+description = "Browser demo of the LRIS2 CSU prototype, driven through the lris2.csu-hardware daemon"
 requires-python = ">=3.12"
 license = {text = "MIT"}
 readme = "README.md"
