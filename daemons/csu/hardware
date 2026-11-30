@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-'''LRIS2 CSU daemon: the slit bars as libby keywords, through the PLC motion server'''
+'''LRIS2 csu-hardware daemon: every CSU bar as libby keywords, through the PLC motion server'''
 import argparse
 import sys
 import threading
@@ -37,8 +37,8 @@ def csu_topology(topology: Mapping[str, Any], sim: bool) -> TopologyConfig:
     return parse_topology(topology, source="topology")
 
 
-class Csu(Lris2Daemon):  # pylint: disable=W0223
-    '''Daemon for the LRIS2 configurable slit unit'''
+class CsuHardware(Lris2Daemon):  # pylint: disable=W0223
+    '''Per-bar daemon for the LRIS2 configurable slit unit'''
 
     group_id = "lris2"
     topics = {}
@@ -66,7 +66,7 @@ class Csu(Lris2Daemon):  # pylint: disable=W0223
                                      description="PLC run, stop, config, other or unreachable")
         self.keyword_registry.trigger("shutdown", action=self.shutdown,
                                       description="Stop the daemon; refused while a bar moves")
-        self.logger.info("CSU daemon serving %d bars over %s", len(self.axes),
+        self.logger.info("csu-hardware serving %d bars over %s", len(self.axes),
                          self.topology.backend)
         threading.Thread(target=self._watch_link, name="plc link", daemon=True).start()
 
@@ -142,7 +142,7 @@ def main():
     parser.add_argument("-c", "--config", required=True, help="daemon config YAML")
     parser.add_argument("-d", "--daemon-id", help="override peer_id")
     args = parser.parse_args()
-    Csu.from_config_file(args.config, args.daemon_id).serve()
+    CsuHardware.from_config_file(args.config, args.daemon_id).serve()
 
 
 if __name__ == "__main__":

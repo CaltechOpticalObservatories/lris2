@@ -22,7 +22,7 @@
         "iconColor": "rgba(80, 140, 255, 0.25)",
         "name": "CSU motion",
         "target": {
-          "query": "from(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^ismoving[0-9]+$/ and r._value == true)\n  |> group()\n  |> aggregateWindow(every: 10s, fn: count, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, text: \"moving\"}))",
+          "query": "from(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^ismoving[0-9]+$/ and r._value == true)\n  |> group()\n  |> aggregateWindow(every: 10s, fn: count, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, text: \"moving\"}))",
           "refId": "Anno"
         }
       }
@@ -36,7 +36,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "CSU (lris2.csu)",
+      "title": "CSU (lris2.csu-hardware)",
       "collapsed": false,
       "panels": [],
       "id": 1,
@@ -69,7 +69,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^plcstate$/)\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^plcstate$/)\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])",
           "refId": "A"
         }
       ],
@@ -153,7 +153,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^isenabled[0-9]+$/)\n  |> last()\n  |> map(fn: (r) => ({r with _value: if r._value then 1 else 0}))\n  |> group()\n  |> sum()",
+          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^isenabled[0-9]+$/)\n  |> last()\n  |> map(fn: (r) => ({r with _value: if r._value then 1 else 0}))\n  |> group()\n  |> sum()",
           "refId": "A"
         }
       ],
@@ -211,7 +211,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^error[0-9]+$/)\n  |> last()\n  |> map(fn: (r) => ({r with _value: if r._value != 0 then 1 else 0}))\n  |> group()\n  |> sum()",
+          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^error[0-9]+$/)\n  |> last()\n  |> map(fn: (r) => ({r with _value: if r._value != 0 then 1 else 0}))\n  |> group()\n  |> sum()",
           "refId": "A"
         }
       ],
@@ -273,7 +273,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^boardtemp[0-9]+$/)\n  |> last()\n  |> group()\n  |> max()",
+          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^boardtemp[0-9]+$/)\n  |> last()\n  |> group()\n  |> max()",
           "refId": "A"
         }
       ],
@@ -339,7 +339,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^supply[0-9]+$/)\n  |> last()\n  |> group()\n  |> max(column: \"_time\")\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))",
+          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^supply[0-9]+$/)\n  |> last()\n  |> group()\n  |> max(column: \"_time\")\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))",
           "refId": "A"
         }
       ],
@@ -471,7 +471,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^(isenabled|ismoving)[0-9]+$/)\n  |> map(fn: (r) => ({_time: r._time, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\"),\n      _value: if not r._value then 0 else if strings.hasPrefix(v: r._measurement, prefix: \"ismoving\") then 2 else 1}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^(isenabled|ismoving)[0-9]+$/)\n  |> map(fn: (r) => ({_time: r._time, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\"),\n      _value: if not r._value then 0 else if strings.hasPrefix(v: r._measurement, prefix: \"ismoving\") then 2 else 1}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)",
           "refId": "A"
         }
       ],
@@ -540,7 +540,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^boardtemp[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^boardtemp[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
           "refId": "A"
         }
       ],
@@ -596,7 +596,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^i2tmotor[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^i2tmotor[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
           "refId": "A"
         }
       ],
@@ -652,7 +652,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^current[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^current[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
           "refId": "A"
         }
       ],
@@ -708,7 +708,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^i2tstage[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^i2tstage[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
           "refId": "A"
         }
       ],
@@ -764,7 +764,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu\" and r._measurement =~ /^supply[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^supply[0-9]+$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])",
           "refId": "A"
         }
       ],

@@ -108,6 +108,8 @@ class CsuKeywords:
                          description=f"Stop {axis.name}")
         registry.trigger(f"reset{n}", action=self._guard(axis.reset),
                          description=f"Clear a latched fault on {axis.name}")
+        registry.trigger(f"home{n}", action=self._guard(axis.home),
+                         description=f"Start {axis.name}'s homing sequence")
         for item in TELEMETRY:
             registry.float(f"{item.keyword}{n}", units=item.units,
                            getter=self._guard(lambda item=item: self.read_telemetry(axis, item)),

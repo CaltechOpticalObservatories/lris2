@@ -22,10 +22,10 @@ from libby.keyword_registry import KeywordRegistry
 
 
 def load_daemon() -> Any:
-    """Import the extensionless daemons/csu/csu script as a module, beside its own modules."""
+    """Import the extensionless daemons/csu/hardware script as a module, beside its own modules."""
     folder = Path(__file__).parent.parent / "daemons" / "csu"
     sys.path.insert(0, str(folder))
-    path = folder / "csu"
+    path = folder / "hardware"
     loader = importlib.machinery.SourceFileLoader("csu_daemon", str(path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
@@ -79,7 +79,7 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 2.0) -> None:
 
 
 def test_every_bar_gets_its_keywords(keywords: dict[str, Keyword]) -> None:
-    per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset",
+    per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset", "home",
                *(item.keyword for item in TELEMETRY)}
     expected = {f"{name}{n}" for name in per_bar for n in (0, 6)} | {"ismoving", "halt", "status", "telemetry"}
     assert set(keywords) == expected
@@ -168,7 +168,7 @@ def test_link_down_fails_every_bar_keyword_at_once(axes: AxisSet) -> None:
         assert reply["ok"] is False and "PLC unreachable" in reply["error"]
 
 
-CSU_CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu.yaml"
+CSU_CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu_hardware.yaml"
 
 
 def load_csu_config() -> dict[str, Any]:
@@ -194,3 +194,13 @@ def test_sim_ignores_the_transport() -> None:
 
 def test_the_plc_and_the_simulator_have_openers() -> None:
     assert set(csu.OPENERS) == {Backend.SIM, Backend.TWINCAT}
+
+
+def test_home_zeroes_an_enabled_bar(axes: AxisSet, keywords: dict[str, Keyword]) -> None:
+    """home starts the bar's homing sequence, which the simulator finishes at once."""
+    keywords["isenabled0"].handle({"value": True})
+    keywords["velocity0"].handle({"value": 50.0})
+    assert keywords["positionvalue0"].handle({"value": 5.0}).get("ok", True)
+    wait_for(lambda: axes.axis("CSU-0").position == pytest.approx(5.0))
+    assert keywords["home0"].handle({"value": True}).get("ok", True)
+    assert axes.axis("CSU-0").position == pytest.approx(0.0)

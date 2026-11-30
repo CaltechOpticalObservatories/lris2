@@ -27,10 +27,10 @@ from csu_demo.web import create_app
 
 
 def load_daemon() -> Any:
-    """Import the extensionless daemons/csu/csu script as a module, beside its own modules."""
+    """Import the extensionless daemons/csu/hardware script as a module, beside its own modules."""
     folder = Path(__file__).parents[3] / "daemons" / "csu"
     sys.path.insert(0, str(folder))
-    path = folder / "csu"
+    path = folder / "hardware"
     loader = importlib.machinery.SourceFileLoader("csu_daemon", str(path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
@@ -59,14 +59,14 @@ class DaemonClient:
         self.status_reads = 0
 
     def get(self, name: str, *, timeout_s: float = 2.0) -> Any:
-        keyword = name.removeprefix("lris2.csu.")
+        keyword = name.removeprefix("lris2.csu-hardware.")
         self.status_reads += keyword == "status"
         if keyword == "plcstate":
             return "run"
         return self._reply(self.keywords[keyword].handle({}))
 
     def set(self, name: str, value: Any, *, timeout_s: float | None = None) -> Any:
-        return self._reply(self.keywords[name.removeprefix("lris2.csu.")].handle({"value": value}))
+        return self._reply(self.keywords[name.removeprefix("lris2.csu-hardware.")].handle({"value": value}))
 
     @staticmethod
     def _reply(reply: dict[str, Any]) -> Any:
@@ -174,7 +174,7 @@ def test_history_trims_to_its_window() -> None:
 
 def test_telemetry_poll_records_the_daemon_reading(client: DaemonClient) -> None:
     history = TelemetryHistory()
-    record_telemetry(lambda: client.get("lris2.csu.telemetry"), history, clock=lambda: 1.0)()
+    record_telemetry(lambda: client.get("lris2.csu-hardware.telemetry"), history, clock=lambda: 1.0)()
     assert history.series("CSU-6")["time"] == [1.0]
 
 
