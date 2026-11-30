@@ -89,6 +89,8 @@ class LibbyBackend:
                 self._set(f"halt{n}", True)
             case "reset":
                 self._set(f"reset{n}", True)
+            case "home":
+                self._set(f"home{n}", True)
             case _:
                 raise AxisError(f"{axis.name}: {field!r} is not available through the CSU daemon")
 
