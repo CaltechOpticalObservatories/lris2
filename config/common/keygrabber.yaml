@@ -53,8 +53,8 @@ collections:
     keywords: ["state%", "current%", "power%", "energy%"]
     timeout_s: 10.0
   # Drive telemetry and motion state; positions are commanded, so they stay out
-  csu:
-    peer: lris2.csu
+  csu_hardware:
+    peer: lris2.csu-hardware
     keywords: ["boardtemp%", "i2tmotor%", "i2tstage%", "current%", "supply%",
                "ismoving%", "isenabled%", "error%", "plcstate", "isconnected"]
     interval_s: 10.0

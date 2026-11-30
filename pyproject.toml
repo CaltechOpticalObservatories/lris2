@@ -55,7 +55,7 @@ packages = ["lris2", "lris2.cli", "lris2.driver"]
 
 # The vendor drivers are vendored as submodules so they can be fixed in place,
 # but their own dependencies still have to reach the environment.
-# coo_ethercat does not build as a package yet, and lris2_csu depends on it
+# coo_ethercat comes in through the csu extra instead
 [tool.uv.workspace]
 members = [
     "src/driver/galil",
