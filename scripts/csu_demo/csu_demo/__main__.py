@@ -93,7 +93,8 @@ def _capture_argv(args: argparse.Namespace) -> list[str]:
 def _topology(args: argparse.Namespace) -> TopologyConfig:
     # The daemon's own bars, limits and units; the demo reaches them through libby or a simulator
     with args.config.open(encoding="utf-8") as handle:
-        bars = yaml.safe_load(handle)["topology"]
+        bars = {key: value for key, value in yaml.safe_load(handle)["topology"].items()
+                if key != "transport"}
     return parse_topology({**bars, "backend": Backend.SIM.value}, source=str(args.config))
 
 
