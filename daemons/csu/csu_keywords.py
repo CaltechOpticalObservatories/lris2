@@ -27,6 +27,9 @@ class Registry(Protocol):
     def string(self, name: str, **options: Any) -> Any:
         """Register a string keyword."""
 
+    def dict(self, name: str, **options: Any) -> Any:
+        """Register a JSON object keyword."""
+
     def trigger(self, name: str, **options: Any) -> Any:
         """Register a trigger keyword."""
 

@@ -154,13 +154,14 @@ The csu daemon's keywords:
 
 | Keyword | Does |
 |---|---|
-| `mask` | Every slit as JSON `{row: [x mm, width mm]}`; a write moves the placed bars of each row named |
+| `mask` | Every slit as `{row: [x mm, width mm]}`; a write moves the placed bars of each row named |
 | `rows` | Rows of the CSU, numbered from 1 at the top |
 | `velocity` | Bar velocity in mm/s for mask moves |
 | `calibrate` | Home every placed bar |
 | `reset` | Clear the fault of every faulted placed bar |
-| `stop` | Stop every bar |
-| `state` | `idle`, `moving`, `homing`, `fault` or `unreachable` |
+| `stop` | Stop every bar, abandoning the command in progress |
+| `state` | `idle`, `busy`, `moving`, `homing`, `fault` or `unreachable` |
+| `lasterror` | Why the last command failed |
 | `ismoving` | Any bar is moving |
 | `status` | Each row's slit and its left and right bar's position, motion and fault |
 
@@ -171,6 +172,11 @@ with only one bar placed still makes a slit, open to the far end of the 260 mm
 opening. A mask is checked before any bar moves: every slit must lie inside the
 opening and need only placed bars, and none of its bars may be moving or
 faulted.
+
+`mask`, `calibrate` and `reset` answer once the command is accepted and run in
+the background: `state` reads `busy` until the bars settle, and another command
+is refused until then, except `stop`. A command csu-hardware refuses midway
+leaves `state` at `fault` and its reason in `lasterror`.
 
 The PLC program's source is `plc/MotionServer.st`. After editing it, run
 `python plc/gen_tc.py` to regenerate the object files in

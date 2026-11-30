@@ -19,6 +19,10 @@ class Csu(Lris2Daemon):  # pylint: disable=W0223
     group_id = "lris2"
     topics = {}
 
+    def __init__(self):
+        super().__init__()
+        self.control: ControlKeywords | None = None
+
     def on_start(self):
         '''Build the rows from placement and register the control keywords'''
         geometry = SlitGeometry.from_placement(
@@ -26,12 +30,20 @@ class Csu(Lris2Daemon):  # pylint: disable=W0223
             opening_mm=float(self.get_config("geometry.opening_mm", OPENING_MM)),
             center_mm=self.get_config("geometry.center_mm", None))
         hardware = HardwareClient(Client(self.libby),
-                                  self.get_config("hardware_peer", "lris2.csu-hardware"))
+                                  self.get_config("hardware_peer", "lris2.csu-hardware"),
+                                  (LibbyError, OSError))
         velocity = float(self.get_config("geometry.velocity_mm_s", DEFAULT_VELOCITY_MM_S))
-        ControlKeywords(hardware, geometry, (LibbyError, OSError),
-                        velocity).register(self.keyword_registry)
+        self.control = ControlKeywords(hardware, geometry, velocity=velocity,
+                                       logger=self.logger)
+        self.control.register(self.keyword_registry)
+        self.control.start()
         self.logger.info("csu serving %d rows with %d bars placed", geometry.rows,
                          len(geometry.bars))
+
+    def on_stop(self):
+        '''Stop the command worker and the csu-hardware poller'''
+        if self.control is not None:
+            self.control.close()
 
 
 def main():
