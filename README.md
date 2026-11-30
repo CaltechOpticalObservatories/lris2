@@ -166,6 +166,10 @@ bars through `lris2.csu` and lays them out from the same `placement`.
 over ADS, or `pysoem`, this host as soft master on a dedicated NIC. Switching
 is a cable move and a restart; see [`systemd/README.md`](systemd/README.md#the-csus-ethercat-master).
 
+`hardware.master` in the config picks the EtherCAT master: `twincat`, the PLC
+over ADS, or `pysoem`, this host as soft master on a dedicated NIC. Switching
+is a cable move and a restart; see [`systemd/README.md`](systemd/README.md#the-csus-ethercat-master).
+
 ## Testing
 
 Tests mirror the `src/` layout under `tests/`.
