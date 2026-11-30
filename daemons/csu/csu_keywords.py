@@ -154,7 +154,8 @@ class CsuKeywords:
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         """Return every bar's PLC readbacks, reading the PLC at most once per MAX_AGE_S."""
-        return self._axes.read(SNAPSHOT_FIELDS, max_age=MAX_AGE_S)
+        readbacks: dict[str, dict[str, Any]] = self._axes.read(SNAPSHOT_FIELDS, max_age=MAX_AGE_S)
+        return readbacks
 
     def read_telemetry(self, axis: Axis, item: Telemetry) -> float:
         """Read one drive object, at most once per MAX_AGE_S, scaled to engineering units."""
