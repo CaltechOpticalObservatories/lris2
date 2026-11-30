@@ -178,24 +178,22 @@ def load_csu_config() -> dict[str, Any]:
     return config
 
 
-@pytest.mark.parametrize("master", ["twincat", "pysoem"])
-def test_csu_config_parses_under_either_master(master: str) -> None:
-    config = load_csu_config()
-    topology = csu.csu_topology(config["topology"], config["transports"], master, sim=False)
-    assert topology.backend.value == master
+def test_csu_config_parses_under_twincat() -> None:
+    topology = csu.csu_topology(load_csu_config()["topology"], sim=False)
+    assert topology.backend is Backend.TWINCAT
     assert len(topology.axes) == 23
-    assert all(axis.slave_index == int(axis.name.split("-")[1]) for axis in topology.axes)
+    assert all(axis.plc_index == int(axis.name.split("-")[1]) + 1 for axis in topology.axes)
+    assert topology.axes[0].require_station_address() == 1001
     assert topology.axes[0].units.to_increments(1.0) == 10000
 
 
-def test_sim_ignores_the_master() -> None:
-    config = load_csu_config()
-    topology = csu.csu_topology(config["topology"], config["transports"], "pysoem", sim=True)
+def test_sim_ignores_the_transport() -> None:
+    topology = csu.csu_topology(load_csu_config()["topology"], sim=True)
     assert topology.backend is Backend.SIM
 
 
-def test_every_master_has_an_opener() -> None:
-    assert set(csu.OPENERS) == set(Backend)
+def test_the_plc_and_the_simulator_have_openers() -> None:
+    assert set(csu.OPENERS) == {Backend.SIM, Backend.TWINCAT}
 
 
 def test_home_zeroes_an_enabled_bar(axes: AxisSet, keywords: dict[str, Keyword]) -> None:

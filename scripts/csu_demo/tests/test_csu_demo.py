@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import threading
 import time
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from cooethercat import AxisSet
 from cooethercat.backends.sim import open_simulated
 from cooethercat.config import parse_topology
 from flask.testing import FlaskClient
+from csu_demo.__main__ import _topology
 from csu_demo.camera import SharedCamera
 from csu_demo.control import LEASE_S, Controller
 from csu_demo.layout import Layout, LayoutError, Side, Slot, load_layout
@@ -32,6 +34,7 @@ TOPOLOGY: dict[str, Any] = {
 JPEG = b"\xff\xd8fake-frame\xff\xd9"
 LAYOUT = Layout(rows=12, slots={"CSU-0": Slot(Side.LEFT, 7, Side.LEFT)})
 REPO_LAYOUT = Path(__file__).parents[3] / "config" / "csu" / "csu_control.yaml"
+REPO_CONFIG = Path(__file__).parents[3] / "config" / "csu" / "csu_hardware.yaml"
 
 
 class FakeSource:
@@ -392,3 +395,9 @@ def test_layout_rejects_ambiguous_files(tmp_path: Path, bars: str, message: str)
     path.write_text(f"placement:\n  rows: 12\n  bars: {bars}\n")
     with pytest.raises(LayoutError, match=message):
         load_layout(path)
+
+
+def test_demo_simulates_the_daemon_config_bars() -> None:
+    topology = _topology(argparse.Namespace(config=REPO_CONFIG))
+    assert topology.backend.value == "sim"
+    assert len(topology.axes) == 23
