@@ -1,4 +1,4 @@
-"""csu-control keywords driving simulated bars through csu-hardware's keywords."""
+"""csu daemon keywords driving simulated bars through csu-hardware's keywords."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def hardware_fixture(axes: AxisSet) -> HardwareDaemon:
 
 @pytest.fixture(name="control")
 def control_fixture(hardware: HardwareDaemon) -> dict[str, Keyword]:
-    """Serve csu-control's keywords over the simulated csu-hardware."""
+    """Serve the csu daemon's keywords over the simulated csu-hardware."""
     registry = KeywordRegistry()
     geometry = csu_geometry.SlitGeometry.from_placement(PLACEMENT)
     client = csu_hardware_client.HardwareClient(hardware, PEER)

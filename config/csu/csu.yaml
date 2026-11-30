@@ -1,11 +1,11 @@
 #
 # Usage:
-#   daemons/csu/control -c config/csu/csu_control.yaml
+#   daemons/csu/csu -c config/csu/csu.yaml
 #
 # The CSU as slits on rows, for the slitmask GUI and observers. Every move goes
 # through the csu-hardware daemon.
 
-peer_id: csu-control
+peer_id: csu
 group_id: lris2
 
 hardware_peer: lris2.csu-hardware

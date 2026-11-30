@@ -1,4 +1,4 @@
-"""The calls csu-control makes on the csu-hardware daemon, as libby keyword gets and sets."""
+"""The calls the csu daemon makes on the csu-hardware daemon, as libby keyword gets and sets."""
 import json
 from typing import Any, Protocol
 

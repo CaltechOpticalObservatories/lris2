@@ -121,8 +121,8 @@ def _parse_args() -> argparse.Namespace:
                         help="csu-hardware config listing the bars, "
                              "e.g. config/csu/csu_hardware.yaml")
     parser.add_argument("--placement", type=Path, required=True,
-                        help="csu-control config placing the bars, "
-                             "e.g. config/csu/csu_control.yaml")
+                        help="csu daemon config placing the bars, "
+                             "e.g. config/csu/csu.yaml")
     parser.add_argument("--sim", action="store_true", help="simulate the axes, no daemon")
     parser.add_argument("--peer", default="lris2.csu-hardware",
                         help="CSU daemon to drive the bars through")

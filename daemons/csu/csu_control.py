@@ -1,4 +1,4 @@
-"""csu-control keywords: the CSU as slits on rows, driven through the csu-hardware daemon."""
+"""csu daemon keywords: the CSU as slits on rows, driven through the csu-hardware daemon."""
 import json
 import threading
 from collections.abc import Callable, Iterable

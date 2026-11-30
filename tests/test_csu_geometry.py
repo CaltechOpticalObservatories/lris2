@@ -15,7 +15,7 @@ geometry_module = importlib.import_module("csu_geometry")
 Bar, BarPair, SlitGeometry = (geometry_module.Bar, geometry_module.BarPair,
                               geometry_module.SlitGeometry)
 
-CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu_control.yaml"
+CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu.yaml"
 
 
 @pytest.fixture(name="mixed")
