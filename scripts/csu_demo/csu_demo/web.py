@@ -16,7 +16,7 @@ from .power import PowerError, PowerPanel
 
 TOKEN_COOKIE: Final = "csu_control"
 _BOUNDARY: Final = "frame"
-_NUMBER_PARAMS: Final = ("distance", "target", "velocity")
+_NUMBER_PARAMS: Final = ("distance", "target", "velocity", "position")
 
 
 def create_app(  # pylint: disable=too-many-locals,too-many-statements,too-many-arguments

@@ -11,6 +11,7 @@ STRUCT
     eState    : DINT;      // PLCopen state, see AxisState in interface.py
     fPosition : LREAL;
     fVelocity : LREAL;
+    bHomed    : BOOL;      // the NC axis is referenced
     nSeq      : UDINT;     // ++ on each completed command; the client's
                            // completion handshake, robust to missed polls
 END_STRUCT

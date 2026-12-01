@@ -47,10 +47,6 @@ class HardwareClient:
         """Start an absolute move of one bar."""
         self._set(f"positionvalue{number}", position)
 
-    def home(self, number: int) -> None:
-        """Start one bar's homing sequence."""
-        self._set(f"home{number}", True)
-
     def reset(self, number: int) -> None:
         """Clear a bar's latched fault."""
         self._set(f"reset{number}", True)

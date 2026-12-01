@@ -12,6 +12,8 @@ from enum import StrEnum
 from typing import Any, Final
 
 OPENING_MM: Final = 260.0
+# Narrowest slit a bar pair may close to, so the two bars never touch
+MIN_WIDTH_MM: Final = 0.5
 # Slack when matching a one-bar pair's slit edge to the end of the opening
 EDGE_TOLERANCE_MM: Final = 1e-6
 
@@ -60,6 +62,7 @@ class SlitGeometry:
     pairs: Mapping[int, BarPair]
     opening_mm: float = OPENING_MM
     center_mm: float = OPENING_MM / 2
+    min_width_mm: float = MIN_WIDTH_MM
     bars: Mapping[int, Bar] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -69,7 +72,8 @@ class SlitGeometry:
 
     @classmethod
     def from_placement(cls, placement: Mapping[str, Any], opening_mm: float = OPENING_MM,
-                       center_mm: float | None = None) -> "SlitGeometry":
+                       center_mm: float | None = None,
+                       min_width_mm: float = MIN_WIDTH_MM) -> "SlitGeometry":
         """Build the pairs from a placement config: each bar's side, row and positive direction.
 
         A bar whose positive move takes it towards its own side is reversed, so
@@ -88,7 +92,7 @@ class SlitGeometry:
         pairs = {row: BarPair(row, bars.get(Side.LEFT), bars.get(Side.RIGHT))
                  for row, bars in sorted(slots.items())}
         center = opening_mm / 2 if center_mm is None else center_mm
-        return cls(rows, pairs, opening_mm, center)
+        return cls(rows, pairs, opening_mm, center, min_width_mm)
 
     def validate(self, slits: Slits) -> None:
         """Raise ValueError if any slit cannot be formed by its row's placed bars."""
@@ -101,6 +105,9 @@ class SlitGeometry:
             if left < -EDGE_TOLERANCE_MM or right > self.opening_mm + EDGE_TOLERANCE_MM:
                 raise ValueError(f"row {row}: a {width:g} mm slit at {x:g} mm leaves the opening")
             pair = self.pairs[row]
+            if pair.left and pair.right and width < self.min_width_mm:
+                raise ValueError(f"row {row}: width {width:g} mm is below the "
+                                 f"{self.min_width_mm:g} mm minimum")
             if pair.left is None and abs(left) > EDGE_TOLERANCE_MM:
                 raise ValueError(f"row {row} has no left bar, so its slit must start at "
                                  f"{-self.center_mm:g} mm")

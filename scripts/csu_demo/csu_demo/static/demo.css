@@ -59,6 +59,7 @@ button.small { padding: 0.3rem 0.4rem; background: #3a3f4a; }
 .bar.faulted { background: #4a1e1e; }
 .bar.moving .state { color: #e3b341; }
 .bar.chosen { outline: 2px solid #a5d6ff; outline-offset: 1px; }
+.bar.unhomed .pos { color: #e3b341; font-style: italic; }
 #unplaced { margin-top: 0.6rem; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 #unplaced .bar { width: auto; }
 .slot { min-width: 0; }

@@ -101,6 +101,8 @@ function renderBar(axis) {
   bar.classList.toggle("faulted", axis.error);
   bar.classList.toggle("moving", axis.moving);
   bar.classList.toggle("chosen", axis.name === chosenBar);
+  bar.classList.toggle("unhomed", !axis.homed);
+  bar.title = axis.homed ? "" : "Position not set: jog it fully open and use Set position";
   bar.querySelector(".pos").textContent = axis.position === undefined ? "–" : axis.position.toFixed(2);
   bar.querySelector(".state").textContent = axis.error
     ? `fault 0x${axis.error_id.toString(16)}` : (STATES[axis.state] ?? "–");
@@ -124,12 +126,15 @@ function renderPanel() {
   document.getElementById("panel-title").textContent = `${axis.name}: ${slotLabel(axis.name)}`;
   document.getElementById("panel-status").textContent =
     `${axis.position.toFixed(3)} ${axis.units}, ${STATES[axis.state] ?? "–"}, ` +
-    (axis.enabled ? "enabled" : "disabled") + (axis.error ? `, fault 0x${axis.error_id.toString(16)}` : "");
+    (axis.enabled ? "enabled" : "disabled") + (axis.homed ? "" : ", position not set") +
+    (axis.error ? `, fault 0x${axis.error_id.toString(16)}` : "");
   for (const units of panel.querySelectorAll(".units")) units.textContent = axis.units;
   const velocity = document.getElementById("velocity");
   velocity.max = axis.max_velocity;
   if (!velocity.value) velocity.value = Math.min(5, axis.max_velocity);
-  for (const button of panel.querySelectorAll("button")) button.disabled = !inControl;
+  for (const button of panel.querySelectorAll("button")) {
+    button.disabled = !inControl || (button.dataset.action === "home" && axis.moving);
+  }
 }
 
 function chooseBar(name) {
@@ -300,7 +305,12 @@ panel.querySelector("#panel-actions").addEventListener("click", async (event) =>
   if (!action || !chosenBar) return;
   const velocity = parseFloat(document.getElementById("velocity").value);
   try {
-    if (action.startsWith("move-")) {
+    if (action === "home") {
+      const position = parseFloat(document.getElementById("home-position").value);
+      const units = axesByName[chosenBar].units;
+      if (!confirm(`Make ${chosenBar}'s current spot ${position} ${units}? Nothing moves.`)) return;
+      await api("POST", `/api/axes/${chosenBar}/home`, { position });
+    } else if (action.startsWith("move-")) {
       const distance = signedStep(chosenBar, action.slice("move-".length));
       await api("POST", `/api/axes/${chosenBar}/move_relative`, { distance, velocity });
     } else {

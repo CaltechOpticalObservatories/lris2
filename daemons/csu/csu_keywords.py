@@ -124,8 +124,12 @@ class CsuKeywords:
                          description=f"Stop {axis.name}")
         registry.trigger(f"reset{n}", action=self._guard(axis.reset),
                          description=f"Clear a latched fault on {axis.name}")
-        registry.trigger(f"home{n}", action=self._guard(axis.home),
-                         description=f"Start {axis.name}'s homing sequence")
+        registry.float(f"home{n}", units=units,
+                       setter=self._guard(lambda position: self.home(axis, float(position))),
+                       description=f"Give {axis.name} this position where it stands, "
+                                   "e.g. 0 once jogged fully open")
+        registry.bool(f"homed{n}", getter=self._guard(lambda: bool(field("homed"))),
+                      description=f"{axis.name} position is referenced")
         for item in TELEMETRY:
             registry.float(f"{item.keyword}{n}", units=item.units,
                            getter=self._guard(lambda item=item: self.read_telemetry(axis, item)),
@@ -139,6 +143,13 @@ class CsuKeywords:
             # A bar never given a velocity holds 0, which the PLC would fault on
             velocity = float(axis.get("velocity")) or axis.config.limits.velocity
             axis.move_absolute(target, velocity=velocity, wait=False)
+
+    def home(self, axis: Axis, position: float) -> None:
+        """Reference a still bar: its current spot becomes this position."""
+        with self._locks[axis.name]:
+            if axis.moving:
+                raise AxisError(f"{axis.name} is moving; reference it at a standstill")
+            axis.home(position)
 
     def set_velocity(self, axis: Axis, value: float) -> None:
         """Set the profile velocity used by later moves, within the bar's limit."""

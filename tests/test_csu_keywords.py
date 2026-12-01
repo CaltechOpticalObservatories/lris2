@@ -80,6 +80,7 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 2.0) -> None:
 
 def test_every_bar_gets_its_keywords(keywords: dict[str, Keyword]) -> None:
     per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset", "home",
+               "homed",
                *(item.keyword for item in TELEMETRY)}
     expected = {f"{name}{n}" for name in per_bar for n in (0, 6)} | {"ismoving", "halt", "status", "telemetry"}
     assert set(keywords) == expected
@@ -104,6 +105,7 @@ def test_move_without_velocity_uses_the_limit(axes: AxisSet, keywords: dict[str,
 
 def test_move_outside_travel_is_an_error_reply(keywords: dict[str, Keyword]) -> None:
     keywords["isenabled0"].handle({"value": True})
+    keywords["home0"].handle({"value": 0.0})
     reply = keywords["positionvalue0"].handle({"value": 99.0})
     assert reply.get("ok") is False
     assert read(keywords, "positionvalue0") == pytest.approx(0.0)
@@ -196,14 +198,27 @@ def test_the_plc_and_the_simulator_have_openers() -> None:
     assert set(csu.OPENERS) == {Backend.SIM, Backend.TWINCAT}
 
 
-def test_home_zeroes_an_enabled_bar(axes: AxisSet, keywords: dict[str, Keyword]) -> None:
-    """home starts the bar's homing sequence, which the simulator finishes at once."""
+def test_home_references_a_still_bar_where_it_stands(axes: AxisSet,
+                                                    keywords: dict[str, Keyword]) -> None:
+    """home gives the bar the written position without moving it, and homed follows."""
     keywords["isenabled0"].handle({"value": True})
     keywords["velocity0"].handle({"value": 50.0})
     assert keywords["positionvalue0"].handle({"value": 5.0}).get("ok", True)
     wait_for(lambda: axes.axis("CSU-0").position == pytest.approx(5.0))
-    assert keywords["home0"].handle({"value": True}).get("ok", True)
-    assert axes.axis("CSU-0").position == pytest.approx(0.0)
+    assert read(keywords, "homed0") is False
+    assert keywords["home0"].handle({"value": -2.0}).get("ok", True)
+    assert axes.axis("CSU-0").position == pytest.approx(-2.0)
+    assert read(keywords, "homed0") is True
+    assert json.loads(read(keywords, "status"))["CSU-0"]["homed"] is True
+
+
+def test_home_is_refused_while_the_bar_moves(keywords: dict[str, Keyword]) -> None:
+    """A moving bar has no spot to reference."""
+    keywords["isenabled0"].handle({"value": True})
+    keywords["velocity0"].handle({"value": 1.0})
+    assert keywords["positionvalue0"].handle({"value": 50.0}).get("ok", True)
+    reply = keywords["home0"].handle({"value": 0.0})
+    assert reply.get("ok") is False and "moving" in str(reply)
 
 
 def counted_sum_reads(axes: AxisSet, monkeypatch: pytest.MonkeyPatch) -> list[int]:

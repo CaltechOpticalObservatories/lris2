@@ -74,7 +74,7 @@ class LibbyBackend:
                 self._set(f"isenabled{n}", bool(value))
             case "velocity":
                 self._set(f"velocity{n}", float(value))
-            case "mode" | "target":
+            case "mode" | "target" | "home_position":
                 self._pending.setdefault(axis.name, {})[field] = value
             case _:
                 raise AxisError(f"{axis.name}: {field!r} cannot be set through the CSU daemon")
@@ -90,7 +90,8 @@ class LibbyBackend:
             case "reset":
                 self._set(f"reset{n}", True)
             case "home":
-                self._set(f"home{n}", True)
+                position = self._pending.get(axis.name, {}).pop("home_position", 0.0)
+                self._set(f"home{n}", float(position))
             case _:
                 raise AxisError(f"{axis.name}: {field!r} is not available through the CSU daemon")
 

@@ -162,7 +162,7 @@ class Controller:  # pylint: disable=too-many-instance-attributes
             case "reset":
                 axis.reset()
             case "home":
-                axis.home()
+                axis.home(params.get("position", 0.0))
             case "stop":
                 axis.stop()
             case _:

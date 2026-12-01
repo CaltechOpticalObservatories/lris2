@@ -27,6 +27,7 @@ class State(StrEnum):
     """What the CSU as a whole is doing."""
 
     IDLE = "idle"
+    UNCALIBRATED = "uncalibrated"
     BUSY = "busy"
     MOVING = "moving"
     HOMING = "homing"
@@ -66,14 +67,15 @@ class ControlKeywords:  # pylint: disable=too-many-instance-attributes
         registry.float("velocity", units="mm/s", getter=lambda: self._velocity,
                        setter=self.set_velocity,
                        description="Bar velocity used by mask moves")
-        registry.trigger("calibrate", action=self.calibrate,
-                         description="Home every placed bar; refused while busy")
         registry.trigger("reset", action=self.reset,
                          description="Clear the latched fault of every faulted placed bar")
         registry.trigger("stop", action=self.stop,
                          description="Stop every bar, abandoning the command in progress")
         registry.string("state", getter=self.state,
-                        description="idle, busy, moving, homing, fault or unreachable")
+                        description="idle, uncalibrated, busy, moving, homing, fault or "
+                                    "unreachable")
+        registry.bool("calibrated", getter=self.calibrated,
+                      description="Every placed bar's position is referenced")
         registry.bool("ismoving", getter=self.ismoving, description="Any bar is moving")
         registry.string("status", getter=self.status_json,
                         description="Each row's slit and its bars' motion and fault as JSON")
@@ -113,10 +115,6 @@ class ControlKeywords:  # pylint: disable=too-many-instance-attributes
             raise RuntimeError("velocity must be positive")
         self._velocity = velocity
 
-    def calibrate(self) -> None:
-        """Queue enabling and homing every placed bar."""
-        self._accept(self._geometry.bars, self._home)
-
     def reset(self) -> None:
         """Queue clearing the fault of every placed bar that has one latched."""
         self._accept((), self._reset)
@@ -135,15 +133,18 @@ class ControlKeywords:  # pylint: disable=too-many-instance-attributes
         if snapshot is None:
             return State.UNREACHABLE
         bars = [snapshot[number] for number in self._geometry.bars if number in snapshot]
-        if failed or any(fields["error"] for fields in bars):
-            return State.FAULT
-        if busy:
-            return State.BUSY
-        if any(fields["state"] == AxisState.HOMING for fields in bars):
-            return State.HOMING
-        if any(fields["moving"] for fields in bars):
-            return State.MOVING
-        return State.IDLE
+        checks = (
+            (State.FAULT, failed or any(fields["error"] for fields in bars)),
+            (State.BUSY, busy),
+            (State.HOMING, any(fields["state"] == AxisState.HOMING for fields in bars)),
+            (State.MOVING, any(fields["moving"] for fields in bars)),
+            (State.UNCALIBRATED, not all(fields["homed"] for fields in bars)),
+        )
+        return next((state for state, holds in checks if holds), State.IDLE)
+
+    def calibrated(self) -> bool:
+        """Return whether every placed bar's position is referenced."""
+        return all(fields["homed"] for fields in self._placed().values())
 
     def ismoving(self) -> bool:
         """Return whether any bar moves."""
@@ -181,31 +182,32 @@ class ControlKeywords:  # pylint: disable=too-many-instance-attributes
             faulted = [f"CSU-{number}" for number in bars if status[number]["error"]]
             if faulted:
                 raise RuntimeError(f"{', '.join(faulted)} faulted; reset first")
+            unhomed = [f"CSU-{number}" for number in bars if not status[number]["homed"]]
+            if unhomed:
+                raise RuntimeError(f"{', '.join(unhomed)} not calibrated; set each one's "
+                                   "position in the CSU demo first")
             self._pending += 1
             self._failed = False
         self._halting.clear()
         self._jobs.put(job)
 
     def _move(self, targets: Mapping[int, float]) -> None:
+        """Move the bars that open their slits first, then those that close them."""
         status = self._hardware.status()
-        for number, position in targets.items():
-            if self._halting.is_set():
-                return
-            if not status[number]["enabled"]:
-                self._hardware.enable(number)
-            self._hardware.set_velocity(number, self._velocity)
-            self._hardware.move_to(number, position)
-        self._settle(targets)
-
-    def _home(self) -> None:
-        status = self._hardware.status()
-        for number in self._geometry.bars:
-            if self._halting.is_set():
-                return
-            if not status[number]["enabled"]:
-                self._hardware.enable(number)
-            self._hardware.home(number)
-        self._settle(self._geometry.bars)
+        bars = self._geometry.bars
+        opening = {number: position for number, position in targets.items()
+                   if bars[number].direction * (position - status[number]["position"]) < 0}
+        closing = {number: position for number, position in targets.items()
+                   if number not in opening}
+        for group in (opening, closing):
+            for number, position in group.items():
+                if self._halting.is_set():
+                    return
+                if not status[number]["enabled"]:
+                    self._hardware.enable(number)
+                self._hardware.set_velocity(number, self._velocity)
+                self._hardware.move_to(number, position)
+            self._settle(group)
 
     def _reset(self) -> None:
         for number, fields in self._hardware.status().items():
