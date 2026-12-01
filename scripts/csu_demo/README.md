@@ -6,6 +6,10 @@ drive temperature and current, and the CSU lab PDU's outlets with a switch for t
 the bars only through `lris2.csu-hardware` and the PDU through `l2power.pdu-ethercat`, so
 it runs anywhere the broker is reachable (`LIBBY_RABBITMQ_URL`).
 
+It is also where bars are calibrated: Set position gives the chosen bar a
+position where it stands, as the main README's CSU section describes. A bar
+whose position is not set shows it in italics.
+
 ## Install on the CSU host
 
 It has its own venv, so `install.sh` syncing `/opt/lris2/venv` leaves it alone:

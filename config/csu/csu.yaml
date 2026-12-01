@@ -16,6 +16,7 @@ geometry:
   opening_mm: 260.0
   center_mm: 130.0
   velocity_mm_s: 5.0
+  min_width_mm: 0.5   # narrowest slit a bar pair closes to
 
 # Where each bar sits: side of the slit, row from the top (1-12), and which way
 # a positive move takes it as seen from the webcam. The left and right bar of a

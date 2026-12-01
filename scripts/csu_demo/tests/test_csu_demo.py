@@ -148,9 +148,20 @@ def test_operator_enables_and_moves(client: FlaskClient, controller: Controller)
     _wait_for(landed)
 
 
+def test_set_position_references_a_bar(client: FlaskClient, controller: Controller) -> None:
+    _take_control(client)
+    client.post("/api/axes/CSU-0/enable", json={})
+    assert client.post("/api/axes/CSU-0/home", json={"position": 7.5}).status_code == 200
+    controller.refresh()
+    bar = next(axis for axis in client.get("/api/status").get_json()["axes"]
+               if axis["name"] == "CSU-0")
+    assert bar["homed"] and bar["position"] == pytest.approx(7.5)
+
+
 def test_move_outside_travel_is_refused(client: FlaskClient) -> None:
     _take_control(client)
     client.post("/api/axes/CSU-0/enable", json={})
+    client.post("/api/axes/CSU-0/home", json={"position": 0})
     response = client.post("/api/axes/CSU-0/move_relative", json={"distance": 30, "velocity": 5})
     assert response.status_code == 400
     assert "travel" in response.get_json()["error"]

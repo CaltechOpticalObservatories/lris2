@@ -129,8 +129,11 @@ def test_home_reaches_the_daemon(axes: AxisSet, daemon_axes: AxisSet) -> None:
     bar.enable()
     bar.move_relative(4.0, velocity=40.0, wait=False)
     wait_for(lambda: daemon_axes.axis("CSU-6").position == pytest.approx(4.0))
-    bar.home()
-    wait_for(lambda: daemon_axes.axis("CSU-6").position == pytest.approx(0.0))
+    assert not bar.homed
+    bar.home(3.0)
+    wait_for(lambda: daemon_axes.axis("CSU-6").position == pytest.approx(3.0))
+    wait_for(lambda: bar.homed)
+
 
 def test_one_status_read_serves_every_bar(axes: AxisSet, client: DaemonClient) -> None:
     for bar in axes:
