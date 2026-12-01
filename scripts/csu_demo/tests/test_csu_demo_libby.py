@@ -123,6 +123,15 @@ def test_absolute_move_and_halt(axes: AxisSet, daemon_axes: AxisSet) -> None:
     assert daemon_axes.axis("CSU-0").position < 15.0
 
 
+
+def test_home_reaches_the_daemon(axes: AxisSet, daemon_axes: AxisSet) -> None:
+    bar = axes.axis("CSU-6")
+    bar.enable()
+    bar.move_relative(4.0, velocity=40.0, wait=False)
+    wait_for(lambda: daemon_axes.axis("CSU-6").position == pytest.approx(4.0))
+    bar.home()
+    wait_for(lambda: daemon_axes.axis("CSU-6").position == pytest.approx(0.0))
+
 def test_one_status_read_serves_every_bar(axes: AxisSet, client: DaemonClient) -> None:
     for bar in axes:
         bar.status()

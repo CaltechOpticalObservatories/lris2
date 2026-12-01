@@ -44,7 +44,7 @@ class Layout:
 
 
 def load_layout(path: Path) -> Layout:
-    """Read and validate the placement section of the csu-control config."""
+    """Read and validate the placement section of the csu daemon config."""
     data = (yaml.safe_load(path.read_text()) or {}).get("placement") or {}
     where = f"{path}: placement"
     _reject_unknown(data, {"rows", "bars"}, where)

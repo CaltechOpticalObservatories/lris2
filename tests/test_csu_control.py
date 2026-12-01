@@ -1,10 +1,11 @@
-"""csu-control keywords driving simulated bars through csu-hardware's keywords."""
+"""csu daemon keywords driving simulated bars through csu-hardware's keywords."""
 
 from __future__ import annotations
 
 import importlib
 import json
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -49,19 +50,25 @@ class HardwareDaemon:
         self.keywords = keywords
         self.sets: list[tuple[str, Any]] = []
         self.reachable = True
+        self.failing = False
+        self._lock = threading.Lock()
 
     def get(self, name: str, *, timeout_s: float = 2.0) -> Any:  # pylint: disable=unused-argument
         """Read a csu-hardware keyword, or fail as an unreachable daemon would."""
         if not self.reachable:
             raise OSError("no reply")
-        return self._reply(self.keywords[name.removeprefix(f"{PEER}.")].handle({}))
+        with self._lock:
+            return self._reply(self.keywords[name.removeprefix(f"{PEER}.")].handle({}))
 
     def set(self, name: str, value: Any, *,
             timeout_s: float | None = None) -> Any:  # pylint: disable=unused-argument
         """Write a csu-hardware keyword and record the write."""
         keyword = name.removeprefix(f"{PEER}.")
-        self.sets.append((keyword, value))
-        return self._reply(self.keywords[keyword].handle({"value": value}))
+        if self.failing:
+            raise OSError(f"{keyword} refused")
+        with self._lock:
+            self.sets.append((keyword, value))
+            return self._reply(self.keywords[keyword].handle({"value": value}))
 
     @staticmethod
     def _reply(reply: dict[str, Any]) -> Any:
@@ -86,13 +93,18 @@ def hardware_fixture(axes: AxisSet) -> HardwareDaemon:
 
 
 @pytest.fixture(name="control")
-def control_fixture(hardware: HardwareDaemon) -> dict[str, Keyword]:
-    """Serve csu-control's keywords over the simulated csu-hardware."""
+def control_fixture(hardware: HardwareDaemon) -> Iterator[dict[str, Keyword]]:
+    """Serve the csu daemon's keywords over the simulated csu-hardware."""
     registry = KeywordRegistry()
     geometry = csu_geometry.SlitGeometry.from_placement(PLACEMENT)
     client = csu_hardware_client.HardwareClient(hardware, PEER)
-    csu_control.ControlKeywords(client, geometry, velocity=2000.0).register(registry)
-    return {keyword.name: keyword for keyword in registry.drain()}
+    control = csu_control.ControlKeywords(client, geometry, velocity=2000.0, poll_s=0.01)
+    control.register(registry)
+    control.start()
+    keywords = {keyword.name: keyword for keyword in registry.drain()}
+    wait_for(lambda: read(keywords, "state") != "unreachable")
+    yield keywords
+    control.close()
 
 
 def read(keywords: dict[str, Keyword], name: str) -> Any:
@@ -131,7 +143,7 @@ def test_control_serves_only_the_user_keywords(control: dict[str, Keyword]) -> N
 def test_mask_enables_and_moves_both_bars_of_a_full_pair(
         axes: AxisSet, control: dict[str, Keyword]) -> None:
     """A slit 20 mm wide at -110 mm puts the left bar at 10 mm and the right bar at 230 mm."""
-    assert write(control, "mask", json.dumps({"1": [-110.0, 20.0]})).get("ok", True)
+    assert write(control, "mask", {"1": [-110.0, 20.0]}).get("ok", True)
     wait_idle(control)
     assert axes.axis("CSU-0").position == pytest.approx(10.0)
     assert axes.axis("CSU-1").position == pytest.approx(230.0)
@@ -142,10 +154,9 @@ def test_mask_reads_back_for_full_and_one_bar_rows(
         axes: AxisSet, control: dict[str, Keyword]) -> None:
     """mask returns the slits it was set to, in GUI coordinates."""
     mask = {"1": [-30.0, 30.0], "2": [5.0, 250.0]}
-    assert write(control, "mask", json.dumps(mask)).get("ok", True)
+    assert write(control, "mask", mask).get("ok", True)
     wait_idle(control)
-    assert json.loads(read(control, "mask")) == {row: pytest.approx(slit)
-                                                 for row, slit in mask.items()}
+    assert read(control, "mask") == {row: pytest.approx(slit) for row, slit in mask.items()}
     assert axes.axis("CSU-2").position == pytest.approx(-10.0)
 
 
@@ -153,36 +164,40 @@ def test_mask_moves_at_the_control_velocity(hardware: HardwareDaemon,
                                             control: dict[str, Keyword]) -> None:
     """Every moved bar gets the control velocity before its move."""
     assert write(control, "velocity", 1500.0).get("ok", True)
-    write(control, "mask", json.dumps({"1": [0.0, 20.0]}))
+    write(control, "mask", {"1": [0.0, 20.0]})
+    wait_idle(control)
     assert ("velocity0", 1500.0) in hardware.sets and ("velocity1", 1500.0) in hardware.sets
 
 
 @pytest.mark.parametrize("mask", [{"2": [0.0, 20.0]}, {"3": [0.0, 10.0]},
                                   {"1": [200.0, 10.0]}, {"1": "wide"}, ["1"]])
-def test_invalid_mask_moves_nothing(hardware: HardwareDaemon, control: dict[str, Keyword],
-                                    mask: Any) -> None:
+def test_invalid_mask_is_refused_at_once(hardware: HardwareDaemon, control: dict[str, Keyword],
+                                         mask: Any) -> None:
     """A slit needing a missing bar, an empty row, or one outside the opening is refused."""
-    reply = write(control, "mask", json.dumps(mask))
+    reply = write(control, "mask", mask)
     assert reply.get("ok") is False
+    assert read(control, "state") == "idle"
     assert not any(keyword.startswith("positionvalue") for keyword, _ in hardware.sets)
 
 
-def test_mask_is_refused_while_its_bars_move(control: dict[str, Keyword]) -> None:
-    """A second mask while the first still moves is refused."""
+def test_busy_until_the_bars_settle(control: dict[str, Keyword]) -> None:
+    """state reads busy while a mask moves, and refuses another command until stop."""
     assert write(control, "velocity", 1.0).get("ok", True)
-    assert write(control, "mask", json.dumps({"1": [0.0, 20.0]})).get("ok", True)
-    reply = write(control, "mask", json.dumps({"1": [10.0, 20.0]}))
-    assert reply.get("ok") is False
-    assert "already moving" in str(reply)
-    assert read(control, "state") == "moving"
+    assert write(control, "mask", {"1": [0.0, 20.0]}).get("ok", True)
+    assert read(control, "state") == "busy"
+    for name, value in (("mask", {"1": [10.0, 20.0]}), ("calibrate", True), ("reset", True)):
+        reply = write(control, name, value)
+        assert reply.get("ok") is False and "busy" in str(reply)
     assert write(control, "stop").get("ok", True)
     wait_idle(control)
+    assert not read(control, "ismoving")
 
 
 def test_calibrate_homes_every_placed_bar(hardware: HardwareDaemon,
                                           control: dict[str, Keyword]) -> None:
     """calibrate enables and homes each placed bar."""
     assert write(control, "calibrate").get("ok", True)
+    wait_idle(control)
     assert ("isenabled0", True) in hardware.sets
     homed = {keyword for keyword, _ in hardware.sets if keyword.startswith("home")}
     assert homed == {"home0", "home1", "home2"}
@@ -194,11 +209,24 @@ def test_reset_clears_only_faulted_bars(axes: AxisSet, hardware: HardwareDaemon,
     backend = axes.backend
     assert isinstance(backend, SimBackend)
     backend.inject_fault("CSU-1", 0x4210)
-    assert read(control, "state") == "fault"
-    assert write(control, "mask", json.dumps({"1": [0.0, 20.0]})).get("ok") is False
+    wait_for(lambda: read(control, "state") == "fault")
+    assert write(control, "mask", {"1": [0.0, 20.0]}).get("ok") is False
     assert write(control, "reset").get("ok", True)
+    wait_idle(control)
     assert [keyword for keyword, _ in hardware.sets if keyword.startswith("reset")] == ["reset1"]
-    assert read(control, "state") == "idle"
+
+
+def test_failed_command_is_a_fault_until_the_next_one(
+        hardware: HardwareDaemon, control: dict[str, Keyword],
+        caplog: pytest.LogCaptureFixture) -> None:
+    """A csu-hardware refusal during a move logs the error and reads as fault."""
+    hardware.failing = True
+    assert write(control, "mask", {"1": [0.0, 20.0]}).get("ok", True)
+    wait_for(lambda: read(control, "state") == "fault")
+    assert "refused" in caplog.text
+    hardware.failing = False
+    assert write(control, "mask", {"1": [0.0, 20.0]}).get("ok", True)
+    wait_idle(control)
 
 
 def test_status_reports_each_row(control: dict[str, Keyword]) -> None:
@@ -213,5 +241,5 @@ def test_unreachable_hardware_is_a_state_not_a_crash(control: dict[str, Keyword]
                                                      hardware: HardwareDaemon) -> None:
     """With csu-hardware gone, state says so and other reads fail cleanly."""
     hardware.reachable = False
-    assert read(control, "state") == "unreachable"
+    wait_for(lambda: read(control, "state") == "unreachable")
     assert "csu-hardware" in str(control["mask"].handle({}))

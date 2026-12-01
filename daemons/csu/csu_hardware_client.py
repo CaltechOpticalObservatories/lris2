@@ -1,4 +1,4 @@
-"""The calls csu-control makes on the csu-hardware daemon, as libby keyword gets and sets."""
+"""The calls the csu daemon makes on the csu-hardware daemon, as libby keyword gets and sets."""
 import json
 from typing import Any, Protocol
 
@@ -13,12 +13,18 @@ class KeywordClient(Protocol):
         """Write a keyword."""
 
 
+class HardwareError(RuntimeError):
+    """csu-hardware refused a call or did not answer."""
+
+
 class HardwareClient:
     """Drive the bars of the csu-hardware daemon by bar number."""
 
-    def __init__(self, client: KeywordClient, peer: str = "lris2.csu-hardware") -> None:
+    def __init__(self, client: KeywordClient, peer: str = "lris2.csu-hardware",
+                 transport_errors: tuple[type[Exception], ...] = (OSError,)) -> None:
         self._client = client
         self._peer = peer
+        self._errors = transport_errors
 
     def status(self) -> dict[int, dict[str, Any]]:
         """Return every bar's readbacks, keyed by N of CSU-N."""
@@ -54,7 +60,13 @@ class HardwareClient:
         self._set("halt", True)
 
     def _get(self, keyword: str) -> Any:
-        return self._client.get(f"{self._peer}.{keyword}")
+        try:
+            return self._client.get(f"{self._peer}.{keyword}")
+        except self._errors as error:
+            raise HardwareError(f"csu-hardware: {error}") from error
 
     def _set(self, keyword: str, value: Any) -> None:
-        self._client.set(f"{self._peer}.{keyword}", value)
+        try:
+            self._client.set(f"{self._peer}.{keyword}", value)
+        except self._errors as error:
+            raise HardwareError(f"csu-hardware: {error}") from error
