@@ -134,7 +134,8 @@ For running daemons as services, see [`systemd/README.md`](systemd/README.md).
 Two daemons serve the configurable slit unit:
 
 - `lris2.csu-hardware` (`daemons/csu/hardware`): every bar's position,
-  velocity, enable, halt, reference (`home{n}`, `homed{n}`) and fault, plus drive telemetry (board
+  velocity, enable, halt, reference (`home{n}`, `homed{n}`), travel limits (`limits{n}`) and
+  fault, plus drive telemetry (board
   temperature, I2t, current, supply), for engineering, telemetry and debugging.
   It drives the PLC motion server over ADS through coo-ethercat. While the PLC
   is unreachable, bar keywords fail at once and `plcstate` reads `unreachable`.
@@ -184,9 +185,10 @@ The bars have incremental encoders, so a bar's position means nothing until it
 is referenced, and again after the drives or TwinCAT restart. Calibrate each
 bar in the browser demo: take control, jog the bar fully open while watching
 the webcam, then press Set position with 0. Nothing moves; the PLC's NC axis
-takes 0 at that spot and reports the bar homed. A bar's travel limits in
-`config/csu/csu_hardware.yaml`, 0 to 260 mm in its closing direction, apply
-once it is homed.
+takes 0 at that spot and reports the bar homed. A bar's travel limits apply
+once it is homed: `config/csu/csu_hardware.yaml` sets them to 0 to 260 mm in its
+closing direction. Set limits in the demo (or a write to `limits{n}`) replaces
+them until csu-hardware restarts; settled values go into the config.
 
 The PLC program's source is `plc/MotionServer.st`. After editing it, run
 `python plc/gen_tc.py` to regenerate the object files in

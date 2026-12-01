@@ -135,6 +135,31 @@ def test_home_reaches_the_daemon(axes: AxisSet, daemon_axes: AxisSet) -> None:
     wait_for(lambda: bar.homed)
 
 
+def test_limits_set_in_the_demo_reach_the_daemon(axes: AxisSet, daemon_axes: AxisSet,
+                                                 tmp_path: Any) -> None:
+    backend = axes.backend
+    assert isinstance(backend, LibbyBackend)
+    controller = Controller(axes, PresetStore(tmp_path / "presets.json"), travel=backend)
+    token = controller.acquire("tester", None)
+    controller.command(token, "CSU-6", "set_travel", min_position=0.0, max_position=5.0)
+    limits = daemon_axes.axis("CSU-6").config.limits
+    assert (limits.min_position, limits.max_position) == (0.0, 5.0)
+    assert axes.axis("CSU-6").config.limits.max_position == 5.0
+
+
+def test_limits_changed_in_the_daemon_reach_the_demo(axes: AxisSet, daemon_axes: AxisSet,
+                                                     tmp_path: Any) -> None:
+    backend = axes.backend
+    assert isinstance(backend, LibbyBackend)
+    controller = Controller(axes, PresetStore(tmp_path / "presets.json"), travel=backend)
+    daemon_axes.axis("CSU-0").set_travel(-1.0, 1.0)
+    backend.open()
+    controller.refresh()
+    bar = next(axis for axis in controller.status(None)["axes"] if axis["name"] == "CSU-0")
+    assert (bar["min_position"], bar["max_position"]) == (-1.0, 1.0)
+    assert axes.axis("CSU-0").config.limits.min_position == -1.0
+
+
 def test_one_status_read_serves_every_bar(axes: AxisSet, client: DaemonClient) -> None:
     for bar in axes:
         bar.status()

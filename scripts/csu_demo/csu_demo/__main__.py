@@ -52,6 +52,7 @@ def main() -> None:
         controller = Controller(
             axes, PresetStore(args.presets), transport_errors=_ERRORS,
             password=os.environ.get(PASSWORD_ENV) or None,
+            travel=axes.backend if isinstance(axes.backend, LibbyBackend) else None,
         )
         controller.start()
         for poller in pollers:

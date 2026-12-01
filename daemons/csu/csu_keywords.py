@@ -75,6 +75,12 @@ def bar_number(axis: Axis) -> int:
     return int(axis.name.rsplit("-", 1)[1])
 
 
+def travel_of(axis: Axis) -> dict[str, float | None]:
+    """Return a bar's travel limits keyed as in the limits keyword."""
+    limits = axis.config.limits
+    return {"min_position": limits.min_position, "max_position": limits.max_position}
+
+
 class CsuKeywords:
     """Translate keyword reads and writes into axis commands and drive reads."""
 
@@ -130,6 +136,11 @@ class CsuKeywords:
                                    "e.g. 0 once jogged fully open")
         registry.bool(f"homed{n}", getter=self._guard(lambda: bool(field("homed"))),
                       description=f"{axis.name} position is referenced")
+        registry.dict(f"limits{n}", getter=lambda: travel_of(axis),
+                      setter=self._guard(lambda value: self.set_travel(axis, value)),
+                      description=f"{axis.name} travel as {{min_position, max_position}} in "
+                                  f"{units}, null for unbounded; applies once homed and "
+                                  "lasts until a restart")
         for item in TELEMETRY:
             registry.float(f"{item.keyword}{n}", units=item.units,
                            getter=self._guard(lambda item=item: self.read_telemetry(axis, item)),
@@ -150,6 +161,19 @@ class CsuKeywords:
             if axis.moving:
                 raise AxisError(f"{axis.name} is moving; reference it at a standstill")
             axis.home(position)
+
+    def set_travel(self, axis: Axis, value: Any) -> None:
+        """Replace a still bar's travel limits until the daemon restarts."""
+        try:
+            unknown = set(value) - {"min_position", "max_position"}
+            bounds = [None if value.get(key) is None else float(value[key])
+                      for key in ("min_position", "max_position")]
+        except (AttributeError, TypeError, ValueError) as error:
+            raise AxisError(f"{axis.name}: invalid limits: {error}") from error
+        if unknown:
+            raise AxisError(f"{axis.name}: unknown limits {sorted(unknown)}")
+        with self._locks[axis.name]:
+            axis.set_travel(*bounds)
 
     def set_velocity(self, axis: Axis, value: float) -> None:
         """Set the profile velocity used by later moves, within the bar's limit."""
@@ -178,8 +202,10 @@ class CsuKeywords:
 
     def status_json(self) -> str:
         """Return every bar's status snapshot as one JSON object."""
-        return json.dumps({name: {field: fields[field] for field in STATUS}
-                           for name, fields in self.snapshot().items()})
+        snapshot = self.snapshot()
+        return json.dumps({axis.name: {**{field: snapshot[axis.name][field] for field in STATUS},
+                                       **travel_of(axis)}
+                           for axis in self._axes})
 
     def telemetry_json(self) -> str:
         """Return every bar's board temperature and current, null where a drive fails to answer.
