@@ -30,6 +30,7 @@ STRUCT
     fVelocity      : LREAL;
     fAcceleration  : LREAL;
     fDeceleration  : LREAL;
+    fHomePosition  : LREAL;     // position bHome gives the axis where it stands
 END_STRUCT
 END_TYPE
 
@@ -44,6 +45,7 @@ STRUCT
     eState    : DINT;      // PLCopen state, see AxisState in interface.py
     fPosition : LREAL;
     fVelocity : LREAL;
+    bHomed    : BOOL;      // the NC axis is referenced
     nSeq      : UDINT;     // ++ on each completed command; the client's
                            // completion handshake, robust to missed polls
 END_STRUCT
@@ -93,6 +95,7 @@ END_VAR
 fbStatus(Axis := Ref, Enable := TRUE);
 
 stAxis.Sts.fPosition := Ref.NcToPlc.ActPos;
+stAxis.Sts.bHomed    := Ref.Status.Homed;  // MC_ReadStatus above refreshes Ref.Status
 stAxis.Sts.fVelocity := Ref.NcToPlc.ActVelo;
 stAxis.Sts.bEnabled  := fbPower.Status;
 stAxis.Sts.bMoving   := fbStatus.DiscreteMotion OR fbStatus.ContinuousMotion
@@ -152,7 +155,9 @@ fbMoveRel(
     Deceleration := stAxis.Cmd.fDeceleration
 );
 
-fbHome(Axis := Ref, Execute := rHome.Q);
+// MC_Direct sets the position without moving, for bars with no reference switch
+fbHome(Axis := Ref, Execute := rHome.Q, Position := stAxis.Cmd.fHomePosition,
+       HomingMode := MC_Direct);
 fbStop(Axis := Ref, Execute := rStop.Q, Deceleration := stAxis.Cmd.fDeceleration);
 
 // --- completion / fault bookkeeping ---

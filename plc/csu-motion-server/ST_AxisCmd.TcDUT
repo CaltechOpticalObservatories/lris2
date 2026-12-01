@@ -13,6 +13,7 @@ STRUCT
     fVelocity      : LREAL;
     fAcceleration  : LREAL;
     fDeceleration  : LREAL;
+    fHomePosition  : LREAL;     // position bHome gives the axis where it stands
 END_STRUCT
 END_TYPE
 ]]></Declaration>
