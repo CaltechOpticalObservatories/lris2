@@ -78,9 +78,15 @@ class HardwareDaemon:
 
 
 @pytest.fixture(name="axes")
-def axes_fixture() -> Iterator[AxisSet]:
-    """Serve three simulated bars."""
+def axes_fixture(request: pytest.FixtureRequest) -> Iterator[AxisSet]:
+    """Serve three simulated bars, referenced fully open but for any named, and disabled."""
+    unhomed = getattr(request, "param", ())
     with open_simulated(parse_topology(TOPOLOGY)) as axes:
+        for axis in axes:
+            if axis.name not in unhomed:
+                axis.enable()
+                axis.home(0.0)
+                axis.disable()
         yield axes
 
 
@@ -135,8 +141,8 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 3.0) -> None:
 
 def test_control_serves_only_the_user_keywords(control: dict[str, Keyword]) -> None:
     """The control daemon has no per-bar keywords."""
-    assert set(control) == {"mask", "rows", "velocity", "calibrate", "reset", "stop",
-                            "state", "ismoving", "status"}
+    assert set(control) == {"mask", "rows", "velocity", "reset", "stop", "state", "calibrated",
+                            "ismoving", "status"}
     assert read(control, "rows") == 3
 
 
@@ -185,7 +191,7 @@ def test_busy_until_the_bars_settle(control: dict[str, Keyword]) -> None:
     assert write(control, "velocity", 1.0).get("ok", True)
     assert write(control, "mask", {"1": [0.0, 20.0]}).get("ok", True)
     assert read(control, "state") == "busy"
-    for name, value in (("mask", {"1": [10.0, 20.0]}), ("calibrate", True), ("reset", True)):
+    for name, value in (("mask", {"1": [10.0, 20.0]}), ("reset", True)):
         reply = write(control, name, value)
         assert reply.get("ok") is False and "busy" in str(reply)
     assert write(control, "stop").get("ok", True)
@@ -193,14 +199,32 @@ def test_busy_until_the_bars_settle(control: dict[str, Keyword]) -> None:
     assert not read(control, "ismoving")
 
 
-def test_calibrate_homes_every_placed_bar(hardware: HardwareDaemon,
-                                          control: dict[str, Keyword]) -> None:
-    """calibrate enables and homes each placed bar."""
-    assert write(control, "calibrate").get("ok", True)
+@pytest.mark.parametrize("axes", [("CSU-1",)], indirect=True)
+def test_mask_waits_for_calibration(control: dict[str, Keyword]) -> None:
+    """A bar whose position is not referenced makes the CSU uncalibrated and refuses masks."""
+    assert read(control, "state") == "uncalibrated"
+    assert read(control, "calibrated") is False
+    reply = write(control, "mask", {"1": [0.0, 20.0]})
+    assert reply.get("ok") is False and "CSU-1 not calibrated" in str(reply)
+    assert write(control, "mask", {"2": [5.0, 250.0]}).get("ok", True)
+
+
+def test_slit_narrower_than_the_minimum_is_refused(control: dict[str, Keyword]) -> None:
+    """A full pair never closes below the minimum width."""
+    reply = write(control, "mask", {"1": [0.0, 0.2]})
+    assert reply.get("ok") is False and "minimum" in str(reply)
+
+
+def test_opening_bars_move_before_closing_ones(hardware: HardwareDaemon,
+                                               control: dict[str, Keyword]) -> None:
+    """Narrowing a slit off-center retracts the bar that opens before advancing the other."""
+    assert write(control, "mask", {"1": [-100.0, 20.0]}).get("ok", True)
     wait_idle(control)
-    assert ("isenabled0", True) in hardware.sets
-    homed = {keyword for keyword, _ in hardware.sets if keyword.startswith("home")}
-    assert homed == {"home0", "home1", "home2"}
+    hardware.sets.clear()
+    assert write(control, "mask", {"1": [100.0, 20.0]}).get("ok", True)
+    wait_idle(control)
+    moves = [keyword for keyword, _ in hardware.sets if keyword.startswith("positionvalue")]
+    assert moves == ["positionvalue1", "positionvalue0"]
 
 
 def test_reset_clears_only_faulted_bars(axes: AxisSet, hardware: HardwareDaemon,

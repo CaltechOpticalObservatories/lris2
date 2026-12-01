@@ -9,7 +9,7 @@ from libby.errors import LibbyError
 from lris2.daemon import Lris2Daemon
 
 from csu_control import DEFAULT_VELOCITY_MM_S, ControlKeywords
-from csu_geometry import OPENING_MM, SlitGeometry
+from csu_geometry import MIN_WIDTH_MM, OPENING_MM, SlitGeometry
 from csu_hardware_client import HardwareClient
 
 
@@ -28,7 +28,8 @@ class Csu(Lris2Daemon):  # pylint: disable=W0223
         geometry = SlitGeometry.from_placement(
             self.get_config("placement"),
             opening_mm=float(self.get_config("geometry.opening_mm", OPENING_MM)),
-            center_mm=self.get_config("geometry.center_mm", None))
+            center_mm=self.get_config("geometry.center_mm", None),
+            min_width_mm=float(self.get_config("geometry.min_width_mm", MIN_WIDTH_MM)))
         hardware = HardwareClient(Client(self.libby),
                                   self.get_config("hardware_peer", "lris2.csu-hardware"),
                                   (LibbyError, OSError))

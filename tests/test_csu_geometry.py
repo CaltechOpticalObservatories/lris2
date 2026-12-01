@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "daemons" / "csu"))
 geometry_module = importlib.import_module("csu_geometry")
 Bar, BarPair, SlitGeometry = (geometry_module.Bar, geometry_module.BarPair,
                               geometry_module.SlitGeometry)
+OPENING = geometry_module.OPENING_MM
 
 CONFIG = Path(__file__).parent.parent / "config" / "csu" / "csu.yaml"
 
@@ -120,3 +121,20 @@ def test_pair_without_bars_is_rejected() -> None:
     """A pair needs at least one bar."""
     with pytest.raises(ValueError):
         BarPair(1)
+
+
+def test_hardware_limits_follow_the_placement() -> None:
+    """Every placed bar travels from 0, fully open, to the opening's width as it closes."""
+    hardware = yaml.safe_load((CONFIG.parent / "csu_hardware.yaml").read_text(encoding="utf-8"))
+    limits = {f"{axis['name']}": axis.get("limits", {}) for axis in hardware["topology"]["axes"]}
+    for number, placed in shipped().bars.items():
+        bounds = sorted((0.0, placed.direction * OPENING))
+        travel = limits[f"CSU-{number}"]
+        assert [travel["min_position"], travel["max_position"]] == bounds, f"CSU-{number}"
+
+
+def test_slit_narrower_than_the_minimum_is_rejected(mixed: Any) -> None:
+    """A full pair never closes below the minimum width; a one-bar row has no minimum."""
+    with pytest.raises(ValueError, match="minimum"):
+        mixed.bar_positions({1: (0.0, 0.2)})
+    assert mixed.bar_positions({1: (0.0, 0.5)})

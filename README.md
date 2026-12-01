@@ -134,7 +134,7 @@ For running daemons as services, see [`systemd/README.md`](systemd/README.md).
 Two daemons serve the configurable slit unit:
 
 - `lris2.csu-hardware` (`daemons/csu/hardware`): every bar's position,
-  velocity, enable, halt, home and fault, plus drive telemetry (board
+  velocity, enable, halt, reference (`home{n}`, `homed{n}`) and fault, plus drive telemetry (board
   temperature, I2t, current, supply), for engineering, telemetry and debugging.
   It drives the PLC motion server over ADS through coo-ethercat. While the PLC
   is unreachable, bar keywords fail at once and `plcstate` reads `unreachable`.
@@ -157,10 +157,10 @@ The csu daemon's keywords:
 | `mask` | Every slit as `{row: [x mm, width mm]}`; a write moves the placed bars of each row named |
 | `rows` | Rows of the CSU, numbered from 1 at the top |
 | `velocity` | Bar velocity in mm/s for mask moves |
-| `calibrate` | Home every placed bar |
 | `reset` | Clear the fault of every faulted placed bar |
 | `stop` | Stop every bar, abandoning the command in progress |
-| `state` | `idle`, `busy`, `moving`, `homing`, `fault` or `unreachable` |
+| `state` | `idle`, `uncalibrated`, `busy`, `moving`, `homing`, `fault` or `unreachable` |
+| `calibrated` | Every placed bar's position is referenced |
 | `lasterror` | Why the last command failed |
 | `ismoving` | Any bar is moving |
 | `status` | Each row's slit and its left and right bar's position, motion and fault |
@@ -170,13 +170,23 @@ from the CSU center, and `row` is the GUI's `bar_id + 1`. The left and right bar
 of a row form a pair, from `placement` in `config/csu/csu.yaml`; a row
 with only one bar placed still makes a slit, open to the far end of the 260 mm
 opening. A mask is checked before any bar moves: every slit must lie inside the
-opening and need only placed bars, and none of its bars may be moving or
-faulted.
+opening and need only placed bars, a bar pair's slit must be at least
+`geometry.min_width_mm` (0.5 mm) wide, and none of its bars may be moving,
+faulted or uncalibrated. A mask moves the bars that open their slits first, and
+those that close them once the first have stopped.
 
-`mask`, `calibrate` and `reset` answer once the command is accepted and run in
+`mask` and `reset` answer once the command is accepted and run in
 the background: `state` reads `busy` until the bars settle, and another command
 is refused until then, except `stop`. A command csu-hardware refuses midway
 leaves `state` at `fault` and its reason in `lasterror`.
+
+The bars have incremental encoders, so a bar's position means nothing until it
+is referenced, and again after the drives or TwinCAT restart. Calibrate each
+bar in the browser demo: take control, jog the bar fully open while watching
+the webcam, then press Set position with 0. Nothing moves; the PLC's NC axis
+takes 0 at that spot and reports the bar homed. A bar's travel limits in
+`config/csu/csu_hardware.yaml`, 0 to 260 mm in its closing direction, apply
+once it is homed.
 
 The PLC program's source is `plc/MotionServer.st`. After editing it, run
 `python plc/gen_tc.py` to regenerate the object files in
