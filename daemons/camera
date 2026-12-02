@@ -2,7 +2,7 @@
 """LRIS2 Archon camera daemon
 
 Composes the generic camera service and the Archon bias, heaterX, chassis and
-frame-buffer services from camera-daemon onto the LRIS2 daemon base. Everything
+frame-buffer services from libby-camerad onto the LRIS2 daemon base. Everything
 instrument-specific is in the config file: which camerad .cfg to build the
 camera from, and which bias channels, heaters, sensors and module slots get
 keywords.
@@ -12,8 +12,8 @@ keywords.
 import argparse
 import sys
 
-from camera_daemon import CameraService
-from camera_daemon.archon import BiasService, ChassisService, FrameService, HeaterService
+from libby_camerad import CameraService
+from libby_camerad.archon import BiasService, ChassisService, FrameService, HeaterService
 from lris2.daemon import Lris2Daemon
 from pycamerad import Camerad
 

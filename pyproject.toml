@@ -36,7 +36,7 @@ csu = [
 # The camera_interface module it drives is built from lris2-camerad-instrument
 camera = [
     "pycamerad@git+https://github.com/COO-Utilities/pycamerad.git",
-    "camera-daemon@git+https://github.com/COO-Utilities/camera-daemon.git",
+    "libby-camerad@git+https://github.com/COO-Utilities/libby-camerad.git",
     "lris2-camera-interface@git+https://github.com/CaltechOpticalObservatories/lris2-camerad-instrument",
 ]
 # The Galil driver's Python bindings, on a host with Galil's gclib package
