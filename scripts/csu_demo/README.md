@@ -8,7 +8,9 @@ it runs anywhere the broker is reachable (`LIBBY_RABBITMQ_URL`).
 
 It is also where bars are calibrated: Set position gives the chosen bar a
 position where it stands, as the main README's CSU section describes. A bar
-whose position is not set shows it in italics.
+whose position is not set shows it in italics. Set limits replaces the chosen
+bar's travel limits in csu-hardware until it restarts; a blank field leaves that
+side unbounded.
 
 ## Install on the CSU host
 

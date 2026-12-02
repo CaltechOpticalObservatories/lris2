@@ -164,7 +164,27 @@ def test_move_outside_travel_is_refused(client: FlaskClient) -> None:
     client.post("/api/axes/CSU-0/home", json={"position": 0})
     response = client.post("/api/axes/CSU-0/move_relative", json={"distance": 30, "velocity": 5})
     assert response.status_code == 400
-    assert "travel" in response.get_json()["error"]
+    assert "above max_position" in response.get_json()["error"]
+
+
+def test_set_limits_bounds_a_simulated_bar(client: FlaskClient, controller: Controller) -> None:
+    _take_control(client)
+    client.post("/api/axes/CSU-0/enable", json={})
+    client.post("/api/axes/CSU-0/home", json={"position": 0})
+    response = client.post("/api/axes/CSU-0/set_travel",
+                           json={"min_position": -2.0, "max_position": None})
+    assert response.status_code == 200
+    controller.refresh()
+    bar = next(axis for axis in client.get("/api/status").get_json()["axes"]
+               if axis["name"] == "CSU-0")
+    assert (bar["min_position"], bar["max_position"]) == (-2.0, None)
+    response = client.post("/api/axes/CSU-0/move_relative", json={"distance": -5, "velocity": 5})
+    assert "below min_position -2.0" in response.get_json()["error"]
+
+
+def test_set_limits_needs_control(client: FlaskClient) -> None:
+    response = client.post("/api/axes/CSU-0/set_travel", json={"min_position": -2.0})
+    assert response.status_code == 400
 
 
 def test_second_operator_is_refused_until_lease_expires(

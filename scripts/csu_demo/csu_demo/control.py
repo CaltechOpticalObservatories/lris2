@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from cooethercat import Axis, AxisError, AxisSet
 
@@ -19,6 +19,30 @@ LEASE_S: Final = 15.0
 
 class ControlError(RuntimeError):
     """Raised when a command is refused before it reaches an axis."""
+
+
+class Travel(Protocol):
+    """Where a bar's travel limits are held."""
+
+    def travel(self, axis: Axis) -> tuple[float | None, float | None]:
+        """Return the bar's (min_position, max_position)."""
+
+    def set_travel(self, axis: Axis, min_position: float | None,
+                   max_position: float | None) -> None:
+        """Replace the bar's travel limits."""
+
+
+class LocalTravel:
+    """Travel limits held by the axes themselves, as for simulated bars."""
+
+    def travel(self, axis: Axis) -> tuple[float | None, float | None]:
+        """Return the axis's own limits."""
+        return axis.config.limits.min_position, axis.config.limits.max_position
+
+    def set_travel(self, axis: Axis, min_position: float | None,
+                   max_position: float | None) -> None:
+        """Replace the axis's own limits."""
+        axis.set_travel(min_position, max_position)
 
 
 @dataclass
@@ -33,15 +57,18 @@ class _Lease:
 class Controller:  # pylint: disable=too-many-instance-attributes
     """Serve cached axis status to many viewers and commands to one operator."""
 
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments
         self,
         axes: AxisSet,
         presets: PresetStore,
+        *,
         transport_errors: tuple[type[Exception], ...] = (OSError,),
         clock: Callable[[], float] = time.monotonic,
         password: str | None = None,
+        travel: Travel | None = None,
     ) -> None:
         self._axes = axes
+        self._travel = travel or LocalTravel()
         self._password = password
         self._presets = presets
         self._transport_errors = (AxisError, *transport_errors)
@@ -78,7 +105,8 @@ class Controller:  # pylint: disable=too-many-instance-attributes
     def refresh(self) -> None:
         """Read every axis once into the cache."""
         try:
-            snapshot = {axis.name: axis.status() for axis in self._axes}
+            snapshot = {axis.name: {**axis.status(), **self._sync_travel(axis)}
+                        for axis in self._axes}
             plc_state = str(self._axes.backend.controller_state())
         except self._transport_errors as error:
             with self._lock:
@@ -87,6 +115,14 @@ class Controller:  # pylint: disable=too-many-instance-attributes
             return
         with self._lock:
             self._snapshot, self._poll_error, self._plc_state = snapshot, None, plc_state
+
+    def _sync_travel(self, axis: Axis) -> dict[str, float | None]:
+        """Mirror the bar's limits onto the local axis, so its own travel checks agree."""
+        bounds = self._travel.travel(axis)
+        limits = axis.config.limits
+        if bounds != (limits.min_position, limits.max_position) and not axis.moving:
+            axis.set_travel(*bounds)
+        return dict(zip(("min_position", "max_position"), bounds))
 
     def _reconnect(self) -> None:
         """Reopen the transport, so a dropped ADS link heals on a later poll."""
@@ -144,6 +180,11 @@ class Controller:  # pylint: disable=too-many-instance-attributes
         self._require_control(token)
         axis = self._axes.axis(axis_name)
         try:
+            if action == "set_travel":
+                self._travel.set_travel(axis, params.get("min_position"),
+                                        params.get("max_position"))
+                self._sync_travel(axis)
+                return
             self._run(axis, action, params)
         except self._transport_errors as error:
             raise ControlError(f"{axis_name} {action}: {error}") from error

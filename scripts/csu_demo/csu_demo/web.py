@@ -16,7 +16,8 @@ from .power import PowerError, PowerPanel
 
 TOKEN_COOKIE: Final = "csu_control"
 _BOUNDARY: Final = "frame"
-_NUMBER_PARAMS: Final = ("distance", "target", "velocity", "position")
+_NUMBER_PARAMS: Final = ("distance", "target", "velocity", "position", "min_position",
+                         "max_position")
 
 
 def create_app(  # pylint: disable=too-many-locals,too-many-statements,too-many-arguments
@@ -155,7 +156,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements,too-many-
 
 
 def _numbers(body: dict[str, Any]) -> dict[str, float]:
-    return {key: float(body[key]) for key in _NUMBER_PARAMS if key in body}
+    return {key: float(body[key]) for key in _NUMBER_PARAMS if body.get(key) is not None}
 
 
 def _multipart(frames: Iterator[bytes]) -> Iterator[bytes]:

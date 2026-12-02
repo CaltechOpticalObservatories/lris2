@@ -126,15 +126,37 @@ function renderPanel() {
   document.getElementById("panel-title").textContent = `${axis.name}: ${slotLabel(axis.name)}`;
   document.getElementById("panel-status").textContent =
     `${axis.position.toFixed(3)} ${axis.units}, ${STATES[axis.state] ?? "–"}, ` +
-    (axis.enabled ? "enabled" : "disabled") + (axis.homed ? "" : ", position not set") +
+    (axis.enabled ? "enabled" : "disabled") +
+    (axis.homed ? `, limits ${limitText(axis.min_position) || "–"} to ${limitText(axis.max_position) || "–"}`
+      : ", position not set") +
     (axis.error ? `, fault 0x${axis.error_id.toString(16)}` : "");
   for (const units of panel.querySelectorAll(".units")) units.textContent = axis.units;
   const velocity = document.getElementById("velocity");
   velocity.max = axis.max_velocity;
   if (!velocity.value) velocity.value = Math.min(5, axis.max_velocity);
   for (const button of panel.querySelectorAll("button")) {
-    button.disabled = !inControl || (button.dataset.action === "home" && axis.moving);
+    const needsStill = ["home", "set-travel"].includes(button.dataset.action);
+    button.disabled = !inControl || (needsStill && axis.moving);
   }
+  showLimits(axis);
+}
+
+function limitText(value) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+// Refill the limit fields only when another bar is chosen or the limits change, not while typing
+function showLimits(axis) {
+  const shown = `${axis.name} ${axis.min_position} ${axis.max_position}`;
+  if (panel.dataset.limits === shown) return;
+  panel.dataset.limits = shown;
+  document.getElementById("min-position").value = limitText(axis.min_position);
+  document.getElementById("max-position").value = limitText(axis.max_position);
+}
+
+function limitValue(id) {
+  const text = document.getElementById(id).value.trim();
+  return text === "" ? null : parseFloat(text);
 }
 
 function chooseBar(name) {
@@ -310,6 +332,13 @@ panel.querySelector("#panel-actions").addEventListener("click", async (event) =>
       const units = axesByName[chosenBar].units;
       if (!confirm(`Make ${chosenBar}'s current spot ${position} ${units}? Nothing moves.`)) return;
       await api("POST", `/api/axes/${chosenBar}/home`, { position });
+    } else if (action === "set-travel") {
+      const min_position = limitValue("min-position");
+      const max_position = limitValue("max-position");
+      const units = axesByName[chosenBar].units;
+      const range = `${min_position ?? "unbounded"} to ${max_position ?? "unbounded"} ${units}`;
+      if (!confirm(`Limit ${chosenBar} to ${range}?`)) return;
+      await api("POST", `/api/axes/${chosenBar}/set_travel`, { min_position, max_position });
     } else if (action.startsWith("move-")) {
       const distance = signedStep(chosenBar, action.slice("move-".length));
       await api("POST", `/api/axes/${chosenBar}/move_relative`, { distance, velocity });

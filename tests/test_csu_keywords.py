@@ -80,7 +80,7 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 2.0) -> None:
 
 def test_every_bar_gets_its_keywords(keywords: dict[str, Keyword]) -> None:
     per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset", "home",
-               "homed",
+               "homed", "limits",
                *(item.keyword for item in TELEMETRY)}
     expected = {f"{name}{n}" for name in per_bar for n in (0, 6)} | {"ismoving", "halt", "status", "telemetry"}
     assert set(keywords) == expected
@@ -271,3 +271,40 @@ def test_ismoving_reads_fresh(axes: AxisSet, keywords: dict[str, Keyword],
     read(keywords, "ismoving")
     read(keywords, "ismoving")
     assert calls == [2, 2]
+
+
+def test_limits_keyword_replaces_a_bars_travel(keywords: dict[str, Keyword]) -> None:
+    assert read(keywords, "limits0") == {"min_position": -20.0, "max_position": 20.0}
+    keywords["isenabled0"].handle({"value": True})
+    keywords["velocity0"].handle({"value": 40.0})
+    keywords["home0"].handle({"value": 0.0})
+
+    keywords["limits0"].handle({"value": {"min_position": -5.0, "max_position": 0.0}})
+    assert read(keywords, "limits0") == {"min_position": -5.0, "max_position": 0.0}
+    reply = keywords["positionvalue0"].handle({"value": 3.0})
+    assert reply["ok"] is False and "above max_position 0.0" in reply["error"]
+    assert json.loads(read(keywords, "status"))["CSU-0"]["max_position"] == 0.0
+
+    keywords["limits0"].handle({"value": {"min_position": -5.0}})
+    keywords["positionvalue0"].handle({"value": 3.0})
+    wait_for(lambda: read(keywords, "positionvalue0") == pytest.approx(3.0))
+
+
+@pytest.mark.parametrize("value", [
+    {"min_position": 5.0, "max_position": -5.0},
+    {"min_position": "open"},
+    {"max": 1.0},
+    [1.0, 2.0],
+])
+def test_invalid_limits_are_refused(keywords: dict[str, Keyword], value: Any) -> None:
+    assert keywords["limits0"].handle({"value": value}).get("ok") is False
+    assert read(keywords, "limits0") == {"min_position": -20.0, "max_position": 20.0}
+
+
+def test_limits_are_refused_while_the_bar_moves(keywords: dict[str, Keyword]) -> None:
+    keywords["isenabled6"].handle({"value": True})
+    keywords["velocity6"].handle({"value": 1.0})
+    keywords["positionvalue6"].handle({"value": 15.0})
+    wait_for(lambda: read(keywords, "ismoving6"))
+    reply = keywords["limits6"].handle({"value": {"min_position": 0.0, "max_position": 1.0}})
+    assert reply["ok"] is False and "while moving" in reply["error"]

@@ -32,6 +32,9 @@
         <label>Step <input id="step" type="number" value="10" step="1"> <span class="units"></span></label>
         <label>Velocity <input id="velocity" type="number" step="0.1"> <span class="units"></span>/s</label>
         <label title="0 is fully open">Position here <input id="home-position" type="number" value="0" step="0.1"> <span class="units"></span></label>
+        <label title="Travel enforced once the position is set; blank is unbounded">Limits
+          <input id="min-position" type="number" step="0.1" placeholder="min"> to
+          <input id="max-position" type="number" step="0.1" placeholder="max"> <span class="units"></span></label>
         <div id="panel-actions">
           <button data-action="enable">Enable</button>
           <button data-action="move-left" title="Move toward the left of the picture">◀</button>
@@ -39,6 +42,7 @@
           <button data-action="stop">Stop</button>
           <button data-action="reset">Reset</button>
           <button data-action="home" title="Give the bar this position where it stands, without moving it">Set position</button>
+          <button data-action="set-travel" title="Replace the bar's travel limits">Set limits</button>
           <button data-action="disable">Disable</button>
         </div>
       </div>

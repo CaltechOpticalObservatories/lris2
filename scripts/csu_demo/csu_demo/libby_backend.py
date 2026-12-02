@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, Final, Protocol
 
-from cooethercat import AxisError, CoeType, ControllerState, MoveMode
+from cooethercat import Axis, AxisError, CoeType, ControllerState, MoveMode
 from cooethercat.config import AxisConfig
 
 # One status read serves every bar's poll within this window
@@ -105,6 +105,17 @@ class LibbyBackend:
         if state == "unreachable":
             raise OSError("PLC unreachable")
         return ControllerState(state)
+
+    def travel(self, axis: Axis) -> tuple[float | None, float | None]:
+        """Return the bar's travel limits as the CSU daemon holds them."""
+        status = self._bar_status(axis.config)
+        return status["min_position"], status["max_position"]
+
+    def set_travel(self, axis: Axis, min_position: float | None,
+                   max_position: float | None) -> None:
+        """Replace the bar's travel limits in the CSU daemon, which keeps them."""
+        self._set(f"limits{bar_number(axis.config)}",
+                  {"min_position": min_position, "max_position": max_position})
 
     def _target(self, axis: AxisConfig) -> float:
         pending = self._pending.pop(axis.name, {})
