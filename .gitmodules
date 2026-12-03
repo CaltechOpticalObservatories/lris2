@@ -1,9 +1,6 @@
 [submodule "src/driver/sunpower"]
 	path = src/driver/sunpower
 	url = https://github.com/COO-Utilities/sunpower.git
-[submodule "src/driver/coo_ethercat"]
-	path = src/driver/coo_ethercat
-	url = https://github.com/CaltechOpticalObservatories/coo-ethercat.git
 [submodule "src/driver/inficon"]
 	path = src/driver/inficon
 	url = https://github.com/COO-Utilities/inficon.git

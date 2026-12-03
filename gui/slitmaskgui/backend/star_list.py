@@ -11,7 +11,6 @@ HIPS_CACHE = {} #not actual cache but it behaves similarly (reset when program f
 
 from astropy.coordinates import SkyCoord, Angle
 import astropy.units as u
-import pandas as pd
 import numpy as np
 from slitmaskgui.backend.input_targets import TargetList
 from slitmaskgui.backend.mask_gen import SlitMask
@@ -46,7 +45,8 @@ class StarList:
     #with auto run you can select if the json is complete or not already
     #this means that if you have a complete list of all the stars as if it rand thorough this class, then you can select auto run as false
     #then you can use the send functions without doing a bunch of computation
-    def __init__(self,payload,ra=0,dec=0,slit_width=0,pa=0,auto_run=True,use_center_of_priority=False): 
+    def __init__(self,payload,ra=0,dec=0,slit_width=0,pa=0,auto_run=True,use_center_of_priority=False,
+                 available_bars=None):
         self.payload = json.loads(payload)
         ra_coord,dec_coord = ra, dec
         if use_center_of_priority:
@@ -54,13 +54,15 @@ class StarList:
         self.center = SkyCoord(ra=ra_coord,dec=dec_coord,unit=(u.hourangle,u.deg))
         self.slit_width = slit_width
         self.pa = pa
+        self.available_bars = available_bars  # bar ids the CSU has; None for all 72
 
         if auto_run:
             #self.calc_mask()
             self.payload = self.calc_mask(self.payload)
     
     def calc_mask(self,all_stars): 
-        slit_mask = SlitMask(all_stars,center=self.center, slit_width= self.slit_width, pa= self.pa)
+        slit_mask = SlitMask(all_stars,center=self.center, slit_width= self.slit_width, pa= self.pa,
+                             available_bars=self.available_bars)
         return json.loads(slit_mask.return_mask())
 
     def export_mask_config(self,file_path):

@@ -40,7 +40,6 @@ class WavelengthView(QWidget):
     def __init__(self):
         super().__init__()
         
-        #--------------------definitions-----------------------
         logger.info("wave view: doing definitions")
         self.scene_width = CCD_WIDTH* MM_TO_PIXEL
         self.scene_height = CCD_HEIGHT * MM_TO_PIXEL
@@ -58,16 +57,15 @@ class WavelengthView(QWidget):
 
         self.passband_title = QLabel()
         
+        self.bar_ids = list(range(72))  # the rows drawn; set_rows narrows them to the CSU's
         self.slit_positions = [(xcenter_of_image,self.bar_height*x, "NONE") for x in range(72)]
         self.initialize_scene(passband=(310,550),which_grism='blue_low_res') # passband currently a temp variable
         self.view = CustomGraphicsView(self.scene)
         self.view.setContentsMargins(0,0,0,0)
 
-        #-------------------connections-----------------------
         logger.info("wave view: establishing connections")
         self.connect_signalers()
 
-        #------------------------layout-----------------------
         logger.info("wave view: defining layout")
 
         main_layout = QVBoxLayout()
@@ -82,7 +80,6 @@ class WavelengthView(QWidget):
         main_layout.addWidget(self.view)
 
         self.setLayout(main_layout)
-        #-------------------------------------------
     def sizeHint(self):
         return QSize(650,620)
     
@@ -95,17 +92,32 @@ class WavelengthView(QWidget):
         except:
             print("disconnect for waveband view failed")
 
+    def set_rows(self, bars):
+        """Draw only these bar ids (the CSU's rows), or all 72 for None."""
+        bar_ids = list(range(72)) if bars is None else sorted(int(bar) for bar in bars)
+        if bar_ids == self.bar_ids:
+            return
+        self.bar_ids = bar_ids
+        rows = max(len(bar_ids), 1)
+        # The drawn rows fill the CCD, so each is taller when there are fewer of them
+        self.CSU_dimensions = (CSU_HEIGHT / 72 * rows, CSU_WIDTH)
+        self.bar_height = CCD_HEIGHT / rows
+        center = self.scene_width / 2
+        self.slit_positions = [(center, self.bar_height * index, "NONE") for index in range(rows)]
+        self.initialize_scene(*self._last_scene)
+
     @pyqtSlot(int,name="row selected")
     def select_corresponding_row(self,row):
-        all_bars = [
-            item for item in reversed(self.scene.items())
-            if isinstance(item, QGraphicsRectItem)
-        ]
+        if row not in self.bar_ids:
+            return
+        index = self.bar_ids.index(row)
+        all_bars = sorted((item for item in self.scene.items() if isinstance(item, interactiveBars)),
+                          key=lambda bar: bar.y_pos)
         self.disconnect_signalers()
         self.scene.clearSelection()
-        if 0 <= row <len(all_bars):
+        if 0 <= index < len(all_bars):
             self.row_num = row
-            all_bars[self.row_num].setSelected(True)
+            all_bars[index].setSelected(True)
         self.connect_signalers()
 
     def send_row(self):
@@ -275,6 +287,7 @@ class WavelengthView(QWidget):
             None
         """
 
+        self._last_scene = (passband, which_grism)
         new_scene = self.scene
         [new_scene.removeItem(item) for item in new_scene.items()] #removes all items
 

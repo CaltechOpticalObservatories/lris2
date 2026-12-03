@@ -6,6 +6,7 @@ interactive image and highlight the corresponding star in the target list table
 
 from slitmaskgui.menu_bar import MenuBar
 import logging
+import math
 from itertools import groupby
 from PyQt6.QtCore import Qt, QAbstractTableModel, pyqtSignal, QSize
 from PyQt6.QtWidgets import (
@@ -66,7 +67,14 @@ class TableModel(QAbstractTableModel):
     
     def setData(self, index, value, role = ...):
         if role == Qt.ItemDataRole.EditRole:
-            self._data[index.row()][index.column()] = value
+            # Only the width column is editable; it goes to the CSU, so take positive numbers only
+            try:
+                width = float(value)
+            except (TypeError, ValueError):
+                return False
+            if not math.isfinite(width) or width <= 0:
+                return False
+            self._data[index.row()][index.column()] = width
 
             self.dataChanged.emit(index,index)
             return True
@@ -102,27 +110,27 @@ class SlitDisplay(QWidget):
     select_star = pyqtSignal(int)
     data_changed = pyqtSignal(dict) #it will have a bool as the first part of the list
     tell_unsaved = pyqtSignal()
-    def __init__(self,data=default_slit_display_list):
+    def __init__(self,data=None):
         super().__init__()
+        # a fresh copy each time, so edits to one table never leak into the next
+        data = [list(row) for row in default_slit_display_list] if data is None else data
 
         self.setSizePolicy(
             QSizePolicy.Policy.Fixed,
             QSizePolicy.Policy.MinimumExpanding
         )
 
-        #---------------------------definitions----------------------
         logger.info("slit_position_table: doing definitions")
         self.data = data #will look like [[bar_id,center,width],...]
         self.table = CustomTableView()
         self.model = TableModel(self.data)
         self.table.setModel(self.model)
         self.changed_data_dict = {}
+        self.placeholder = True  # still the empty rows, before any mask is shown
 
-        #--------------------------connections-----------------------
         logger.info("slit_position_table: doing conections")
         self.connect_signalers()
 
-        #----------------------------layout----------------------
         logger.info("slit_position_table: defining layout")
         
         main_layout = QVBoxLayout()
@@ -130,7 +138,6 @@ class SlitDisplay(QWidget):
         
         main_layout.addWidget(self.table)
         self.setLayout(main_layout)
-        #------------------------------------------------------        
 
     def sizeHint(self):
         return QSize(170,120)
@@ -143,9 +150,20 @@ class SlitDisplay(QWidget):
         self.table.selectionModel().selectionChanged.disconnect(self.row_selected)
         self.model.dataChanged.disconnect(self.slit_width_changed)
 
+    def set_rows(self, bars):
+        """Before a mask is shown, list an empty row for each of these bar ids (all 72 for None)."""
+        if not self.placeholder:
+            return
+        bar_ids = range(72) if bars is None else sorted(int(bar) for bar in bars)
+        self.model.beginResetModel()
+        self.data = [[bar_id + 1, 0.00, width] for bar_id in bar_ids]
+        self.model._data = self.data
+        self.model.endResetModel()
+
     def change_data(self,data):
         logger.info("slit_position_table: change_data function called, changing data")
         if data:
+            self.placeholder = False
             self.model.beginResetModel()
             replacement = list(x for x,_ in groupby(data))
             self.model._data = replacement

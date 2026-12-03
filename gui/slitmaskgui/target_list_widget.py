@@ -83,7 +83,6 @@ class TargetDisplayWidget(QWidget):
             QSizePolicy.Policy.Ignored
         )
 
-        #---------------------------definitions------------------------
         logger.info("target_list_widget: doing definitions")
         self.data = data
         self.table = CustomTableView()
@@ -91,11 +90,9 @@ class TargetDisplayWidget(QWidget):
         self.table.setModel(self.model)
         # title = QLabel("TARGET LIST")
 
-        #------------------------connections----------------------
         logger.info("target_list_widget: establishing connections")
         self.table.selectionModel().selectionChanged.connect(self.selected_star)
 
-        #-------------------------layout-----------------------------
         logger.info("target_list_widget: defining layout")
         main_layout = QVBoxLayout()
         # main_layout.addWidget(title)
@@ -103,12 +100,10 @@ class TargetDisplayWidget(QWidget):
 
         main_layout.addWidget(self.table)
         self.setLayout(main_layout)
-        #-------------------------------------------
 
     def sizeHint(self):
         return QSize(700,100)
     def toggle_connection(self,connect:bool):
-        #---------------reconnect connections---------------
         if connect:
             self.table.selectionModel().selectionChanged.connect(self.selected_star)
         else:
