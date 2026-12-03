@@ -67,7 +67,6 @@ class MainWindow(QMainWindow):
         self.update_theme()
         
         
-        #----------------------------definitions---------------------------
         main_logger.info("app: doing definitions")
 
         self.connection_status = OfflineMode()
@@ -85,14 +84,12 @@ class MainWindow(QMainWindow):
         self.wavelength_view = WavelengthView()
         self.sky_view = SkyImageView()
 
-        #------------- stacked layout in mask_tab --------------------
         self.slitmask_and_csu_display = QStackedLayout()
         self.slitmask_and_csu_display.addWidget(self.interactive_slit_mask)
         self.slitmask_and_csu_display.addWidget(csu_display_widget)
 
         self.mask_tab = TabBar(slitmask_layout=self.slitmask_and_csu_display,waveview=self.wavelength_view,skyview=self.sky_view)
 
-        #---------------------------------connections-----------------------------
         main_logger.info("app: doing connections")
         self.slit_position_table.highlight_other.connect(self.interactive_slit_mask.select_corresponding_row)
         self.interactive_slit_mask.row_selected.connect(self.slit_position_table.select_corresponding)
@@ -126,9 +123,12 @@ class MainWindow(QMainWindow):
         self.mode_toggle_button.button.clicked.connect(self.switch_modes)
 
         self.connection_status.current_mode.connect(self.switch_internet_connection_mode)
+        # Generate masks on the rows the CSU has bars on, or all 72 while it can't be reached
+        mask_controller_widget.rows_changed.connect(mask_gen_widget.set_available_rows)
+        mask_controller_widget.rows_changed.connect(self.set_csu_rows)
+        mask_controller_widget.start_polling()
 
 
-        #-----------------------------------layout-----------------------------
         main_logger.info("app: setting up layout")
         self.layoutH1 = QHBoxLayout() #Contains slit position table and interactive slit mask
         self.splitterV1 = QSplitter()
@@ -173,21 +173,18 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(main_splitter)
         self.setContentsMargins(9,9,9,9)
 
-        #--------------------------change theme-----------------------------
         QApplication.instance().styleHints().colorSchemeChanged.connect(self.update_theme)
 
 
     @pyqtSlot(name="reset scene")
     def reset_scene(self):
         main_logger.info("app: scene is being reset")
-        # --- Remove old widgets from layout ---
         self.interactive_slit_mask.setParent(None)
         self.slit_position_table.setParent(None)
         self.target_display.setParent(None)
         self.mask_tab.setParent(None)
         self.wavelength_view.setParent(None)
 
-        # --- Create new widgets ---
         self.target_display = TargetDisplayWidget()
         self.interactive_slit_mask = interactiveSlitMask()
         self.slit_position_table = SlitDisplay()
@@ -200,7 +197,6 @@ class MainWindow(QMainWindow):
             QSizePolicy.Policy.Expanding
         )
 
-        # --- Reconnect signals ---
         self.slit_position_table.highlight_other.connect(self.interactive_slit_mask.select_corresponding_row)
         self.interactive_slit_mask.row_selected.connect(self.slit_position_table.select_corresponding)
         self.interactive_slit_mask.row_selected.connect(self.wavelength_view.select_corresponding_row)
@@ -208,11 +204,19 @@ class MainWindow(QMainWindow):
         self.interactive_slit_mask.select_star.connect(self.target_display.select_corresponding)
         self.wavelength_view.row_selected.connect(self.interactive_slit_mask.select_corresponding_row)
 
-        # --- readd to layout --- 
+        self.set_csu_rows(getattr(self, "csu_rows", None))
+
         self.layoutH1.addWidget(self.slit_position_table)
         self.layoutH1.addWidget(self.mask_tab)
         self.splitterV1.insertWidget(1, self.target_display)
     
+    def set_csu_rows(self, bars):
+        """Draw only the rows the CSU has bars on, or all 72 while it can't be reached."""
+        self.csu_rows = bars
+        self.slit_position_table.set_rows(bars)
+        self.wavelength_view.set_rows(bars)  # before the slit view, which re-sends its slits
+        self.interactive_slit_mask.set_rows(bars)
+
     def update_theme(self):
         theme = QApplication.instance().styleHints().colorScheme()
         if theme == Qt.ColorScheme.Dark:

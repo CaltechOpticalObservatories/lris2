@@ -8,8 +8,9 @@ import json
 import os
 import numpy as np
 import logging
-from astropy.coordinates import SkyCoord,Angle
+from astropy.coordinates import SkyCoord
 import astropy.units as u
+from slitmaskgui.backend.projection import center_from_offset, sexagesimal
 from slitmaskgui.backend.star_list import StarList
 from PyQt6.QtCore import Qt, QAbstractTableModel,QSize, QModelIndex, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -25,10 +26,6 @@ from PyQt6.QtWidgets import (
 )
 config_logger = logging.getLogger(__name__)
 
-PLATE_SCALE = 0.7272 #(mm/arcsecond) on the sky
-CSU_HEIGHT = PLATE_SCALE*60*10 #height of csu in mm (height is 10 arcmin)
-CSU_WIDTH = PLATE_SCALE*60*5 #width of the csu in mm (widgth is 5 arcmin)
-MM_TO_PIXEL = 1
 
 class Button(QPushButton):
     def __init__(self,w,h,text):
@@ -130,7 +127,6 @@ class MaskConfigurationsWidget(QWidget):
             QSizePolicy.Policy.Preferred
         )
 
-        #--------------------------------Definitions---------------------
         # title = QLabel("MASK CONFIGURATIONS")
 
         self.open_button = Button(80,30,"Open")
@@ -149,10 +145,8 @@ class MaskConfigurationsWidget(QWidget):
         self.row_to_config_dict = {}
         self.last_used_slitmask = []
 
-        #------------------------connections-----------------
         self.connect_signalers()
 
-        #-------------------layout-------------------
         group_box = QGroupBox("MASK CONFIGURATIONS")
         main_layout = QVBoxLayout()
         group_layout = QVBoxLayout()
@@ -184,7 +178,6 @@ class MaskConfigurationsWidget(QWidget):
         main_layout.setContentsMargins(9,4,9,9)
 
         self.setLayout(main_layout)
-        #------------------------------------------------
         
     def sizeHint(self):
         return QSize(300,150)
@@ -234,6 +227,9 @@ class MaskConfigurationsWidget(QWidget):
                 if bar["bar_id"] in new_data:
                     bar["slit_width"] = new_data[bar["bar_id"]]
             self.update_table_to_saved(row_num)
+            # The row stays selected, so selected() won't run again; send the saved widths on
+            self.last_used_slitmask = self.row_to_config_dict[row_num]
+            self.emit_last_used_slitmask()
 
 
     def close_button_clicked(self):
@@ -331,21 +327,10 @@ class MaskConfigurationsWidget(QWidget):
             self.update_image.emit(slit_mask)
     
     def get_center(self,star_data):
-        """neccessary in case someone imports a file (file doesn't contain the center)"""
+        """Recover the mask center from the first star, since a mask file doesn't store it."""
         star = star_data[0]
-        #make first star into a coordinate
         coord = SkyCoord(star["ra"],star["dec"], unit=(u.hourangle, u.deg), frame='icrs')
-        #calculate how far it is from the center in degrees
-        x_in_deg = Angle(star["x_mm"] / (CSU_WIDTH/2),unit=u.arcsec).to(u.deg)
-        y_in_deg = Angle(star["y_mm"] / (CSU_HEIGHT/2),unit=u.arcsec).to(u.deg)
-        #subtract the difference from the stars ra and dec
-        new_ra = Angle(coord.ra).to(u.deg)-x_in_deg
-        new_dec = Angle(coord.dec).to(u.deg)-y_in_deg
-        #format it back into hourangle degree
-        center_ra = Angle(new_ra).to_string(unit=u.hourangle, sep=' ', precision=2, pad=True)
-        center_dec = Angle(new_dec).to_string(unit=u.deg, sep=' ', precision=2, pad=True,alwayssign=True)
-
-        return center_ra,center_dec
+        return sexagesimal(center_from_offset(coord, star["x_mm"], star["y_mm"]))
     
     def emit_last_used_slitmask(self):
         self.send_to_csu.emit(self.last_used_slitmask)

@@ -61,17 +61,14 @@ class TabBar(QTabWidget):
     waveview_change = pyqtSignal(int)
     def __init__(self,slitmask_layout,waveview,skyview):
         super().__init__()
-        #--------------defining widgets for tabs---------
         self.wavelength_view = waveview
         self.interactive_slit_mask = slitmask_layout.itemAt(0).widget()
         self.slit_mask = QWidget()
         self.slit_mask.setLayout(slitmask_layout)
         self.sky_view = skyview
 
-        #--------------defining comobox------------------
         self.combobox = CustomComboBox()
 
-        #--------------defining tabs--------------
         self.addTab(self.slit_mask,"Slit Mask")
         self.addTab(self.wavelength_view,"Spectral View")
         self.addTab(self.sky_view,"Sky View")
@@ -79,7 +76,6 @@ class TabBar(QTabWidget):
         self.setCornerWidget(self.combobox)
         self.combobox.hide()
 
-        #------------------connections------------
         self.tabBar().currentChanged.connect(self.wavetab_selected)
         self.combobox.currentIndexChanged.connect(self.send_to_view)
 

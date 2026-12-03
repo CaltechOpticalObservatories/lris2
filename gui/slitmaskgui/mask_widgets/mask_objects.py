@@ -252,8 +252,9 @@ class FieldOfView(QGraphicsRectItem):
 
 class interactiveSlits(QGraphicsItemGroup):
     
-    def __init__(self,x,y,name="NONE"):
+    def __init__(self,x,y,name="NONE",bar_id=None):
         super().__init__()
+        self.bar_id = bar_id  # the bar pair this slit is on, when rows aren't all drawn
         #line length will be dependent on the amount of slits
         #line position will depend on the slit position of the slits (need to check slit width and postion)
         #will have default lines down the middle
@@ -285,6 +286,8 @@ class interactiveSlits(QGraphicsItemGroup):
     def get_y_value(self):
         return self.y()
     def get_bar_id(self):
+        if self.bar_id is not None:
+            return self.bar_id
         return int(self.y()/self.bar_height)
     def get_star_name(self):
         return self.star_name

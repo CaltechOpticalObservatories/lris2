@@ -1,79 +1,81 @@
-from PyQt6.QtWidgets import (
-    QPushButton, QWidget, QVBoxLayout, QDialog, QLabel,
-    QGraphicsRectItem, QGraphicsScene, QGraphicsView, QGraphicsLayout,
-    )
-from PyQt6.QtGui import QColor, QPen, QBrush
-from PyQt6.QtCore import pyqtSignal, QPropertyAnimation, QParallelAnimationGroup, QEasingCurve, QPointF
-from slitmaskgui.mask_widgets.mask_objects import SimpleBarPair, MoveableFieldOfView, CustomGraphicsView
+"""Configuration mode's picture of the CSU, drawn from the csu daemon's ``status``.
 
-PLATE_SCALE = 0.7272 #(mm/arcsecond) on the sky
-CSU_HEIGHT = PLATE_SCALE*60*10 #height of csu in mm (height is 10 arcmin)
-CSU_WIDTH = PLATE_SCALE*60*5 #width of the csu in mm (widgth is 5 arcmin)
-DEMO_WIDTH = 260
-DEMO_HEIGHT = 75
+Each row the daemon reports gets its left and right bar, each reaching from its
+end of the opening to its slit edge; a side with no bar placed stays empty.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Final
+
+from PyQt6.QtCore import QRectF
+from PyQt6.QtGui import QBrush, QColor, QPen
+from PyQt6.QtWidgets import QGraphicsRectItem, QGraphicsScene, QLabel, QVBoxLayout, QWidget
+
+from slitmaskgui.configure_mode.csu_mask import CENTER_MM, OPENING_MM
+from slitmaskgui.mask_widgets.mask_objects import CustomGraphicsView, get_theme
+
+ROW_HEIGHT_MM: Final = 8.0  # drawn height of a row; the opening is drawn to scale across
+ROWS: Final = 12
 
 
 class CsuDisplauWidget(QWidget):
-    connect_with_controller = pyqtSignal()
-    def __init__(self):
+    """Draw every row's bars where the daemon reads them."""
+
+    def __init__(self) -> None:
         super().__init__()
-        """will recieve data as position, bar_id, width"""
-
-        main_widget = QLabel("CSU Display Mode")
-
-        self.default_slit_width = 0.7 #
-        self.scene = QGraphicsScene(0,0,DEMO_WIDTH,DEMO_HEIGHT)
-        self.scene.setSceneRect(self.scene.itemsBoundingRect())
-
-        self.view = CustomGraphicsView(self.scene)
-        # -------------- set default layout numbers -------------
-        default_layout_list = [[0,DEMO_WIDTH/2,x,True] for x in range(12)] + [[0,DEMO_WIDTH/2,x,False] for x in range(12)]
-
-        # -------------- layout ------------------
-        main_layout = QVBoxLayout()
-        main_layout.addWidget(main_widget)
-        main_layout.addWidget(self.view)
-        main_layout.setContentsMargins(0,0,0,0)
-        self.setLayout(main_layout)
-
-        # ------------- initialize layout -------------
-        self.set_layout(default_layout_list)
-    
-    def set_layout(self,pos_list):
-        self.scene.clear()
-        bar_list = [SimpleBarPair(x[0],x[1],x[2],x[3]) for x in pos_list]
-        [self.scene.addItem(bar) for bar in bar_list]
-        fov = MoveableFieldOfView(height=DEMO_HEIGHT,width=DEMO_WIDTH,x=0,thickness=2)
-        self.scene.addItem(fov) # add green field of view
-        self.scene.setSceneRect(fov.boundingRect())
+        self.title = QLabel("CSU: waiting for the csu daemon")
+        self.scene = QGraphicsScene()
+        self.bars: dict[tuple[int, str], QGraphicsRectItem] = {}
+        self.rows = ROWS
+        self._draw_frame()
         self.view = CustomGraphicsView(self.scene)
 
-    def get_slits(self, slits):
-        bar_list = [SimpleBarPair(s.width,s.x,s.id,left_side=True) for s in slits]
-        bar_list += [SimpleBarPair(s.width,s.x,s.id,left_side=False) for s in slits]
-        try:
-            current_bars = [item for item in self.scene.items() if isinstance(item, SimpleBarPair)]
-            self.animate_bars(previous_bars=current_bars,future_bars=bar_list)
-        except:
-            pass #109.08 is like the middle they are at
+        layout = QVBoxLayout()
+        layout.addWidget(self.title)
+        layout.addWidget(self.view)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(layout)
 
-    def handle_configuration_mode(self):
-        self.connect_with_controller.emit()
-    def update_layout(self,bars):
-        pass
-        
-    def animate_bars(self, previous_bars: list, future_bars: list):
-        self.anim_group = QParallelAnimationGroup()
-        for prev, future in zip(previous_bars, future_bars):
+    def show_status(self, status: Mapping[int, Mapping[str, Any]]) -> None:
+        """Move each bar to the edge of its row's slit; hide bars of rows not read."""
+        if status and max(status) > self.rows:
+            self.rows = max(status)
+            self._draw_frame()
+        seen = set()
+        for row, fields in status.items():
+            x, width = fields.get("x"), fields.get("width")
+            for side in ("left", "right"):
+                if fields.get(side) is None or x is None or width is None:
+                    continue
+                seen.add((row, side))
+                self._bar(row, side).setRect(self._bar_rect(row, side, x, width))
+        for key, bar in self.bars.items():
+            bar.setVisible(key in seen)
+        self.title.setText(f"CSU: {len(status)} rows with bars")
 
-            anim = QPropertyAnimation(prev, b"pos_anim")
-            anim.setDuration(1500)
-            # anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
-            anim.setEndValue(QPointF(future.x_pos,future.slit_width))  # animate the change in slitwidth and change in x_pos 
-            
-            self.anim_group.addAnimation(anim)
-        self.anim_group.start()
+    def _bar_rect(self, row: int, side: str, x: float, width: float) -> QRectF:
+        top = (row - 1) * ROW_HEIGHT_MM
+        if side == "left":
+            return QRectF(0.0, top, max(CENTER_MM + x - width / 2, 0.0), ROW_HEIGHT_MM)
+        edge = min(CENTER_MM + x + width / 2, OPENING_MM)
+        return QRectF(edge, top, OPENING_MM - edge, ROW_HEIGHT_MM)
 
-        
-        
+    def _bar(self, row: int, side: str) -> QGraphicsRectItem:
+        if (row, side) not in self.bars:
+            theme = get_theme()
+            bar = QGraphicsRectItem()
+            bar.setBrush(QBrush(QColor.fromString(theme["overlay_2"])))
+            bar.setPen(QPen(QColor.fromString(theme["overlay_0"]), 0))
+            self.scene.addItem(bar)
+            self.bars[(row, side)] = bar
+        return self.bars[(row, side)]
 
+    def _draw_frame(self) -> None:
+        """Outline the opening, rows tall."""
+        for item in [item for item in self.scene.items() if item not in self.bars.values()]:
+            self.scene.removeItem(item)
+        frame = QGraphicsRectItem(0.0, 0.0, OPENING_MM, self.rows * ROW_HEIGHT_MM)
+        frame.setPen(QPen(QColor.fromString(get_theme()["green"]), 1))
+        self.scene.addItem(frame)
+        self.scene.setSceneRect(frame.rect())

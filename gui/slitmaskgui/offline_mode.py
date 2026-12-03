@@ -97,11 +97,9 @@ class OfflineMode(QObject):
         self.threadpool = QThreadPool()
         self.offline_checker = InternetConnectionChecker()
 
-        # ------------- timer ----------------
         self.timer = QTimer()
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self.start_checking_internet_connection) # having what the timer is connected to not be known by the user is a bit confusing
-        # ------------------------------------
     
     def __repr__(self):
         if self.offline:
