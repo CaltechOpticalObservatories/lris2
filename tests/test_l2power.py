@@ -102,6 +102,16 @@ def test_caparoc_connects_without_login(daemon: Any) -> None:
     assert daemon.is_connected()
 
 
+def test_lost_connection_reconnects(daemon: Any) -> None:
+    """A keyword read reconnects a dropped connection, but not one switched off."""
+    daemon._set_connected(True)  # pylint: disable=protected-access
+    keywords = keywords_of(daemon)
+    daemon.dev.disconnect()
+    assert keywords["voltage"].handle({})["value"] == 23.45
+    keywords["isconnected"].handle({"value": False})
+    assert keywords["voltage"].handle({}).get("ok") is False
+
+
 def test_caparoc_keywords(daemon: Any) -> None:
     """Channel and power module keywords register, outlet names and locks do not."""
     keywords = keywords_of(daemon)
