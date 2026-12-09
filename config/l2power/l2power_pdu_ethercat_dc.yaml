@@ -1,0 +1,24 @@
+# l2power pdu-ethercat-dc: Phoenix Contact CAPAROC (PM MB, one E4 4-channel breaker) in the CSU lab
+#
+# Usage:
+#   daemons/l2power/caparoc_pdu -c config/l2power/l2power_pdu_ethercat_dc.yaml
+#
+# Addressed as l2power.pdu-ethercat-dc, e.g.
+#   libby show l2power.pdu-ethercat-dc.current_CSU_1
+
+peer_id: pdu-ethercat-dc
+group_id: l2power
+
+hardware:
+  # Lease pinned by the dnsmasq dhcp-host entry for its MAC on lris2-ethercat
+  ip_address: 192.168.30.212
+  tcp_port: 502
+  outlet_count: 4
+  outlet_names:
+    1: CSU-1
+    2: CSU-2
+    3: CSU-3
+    4: CSU-4
+
+logging:
+  level: INFO

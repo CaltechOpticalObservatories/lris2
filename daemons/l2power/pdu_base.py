@@ -22,6 +22,8 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
     """Base class for a daemon that controls one networked PDU."""
 
     default_port = 23
+    # False for a PDU whose protocol has no login
+    needs_login = True
 
     def __init__(self) -> None:
         """Set defaults; a subclass then sets self.dev to its vendor driver."""
@@ -70,22 +72,6 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
         """Switch outlet ``n`` on or off."""
         raise NotImplementedError
 
-    def get_outlet_name(self, n: int) -> str:
-        """Return the name configured on the PDU for outlet ``n``."""
-        raise NotImplementedError
-
-    def set_outlet_name(self, n: int, name: str) -> None:
-        """Rename outlet ``n`` on the PDU."""
-        raise NotImplementedError
-
-    def get_outlet_switchable(self, n: int) -> bool:
-        """Return True when outlet ``n`` may be switched, False when locked."""
-        raise NotImplementedError
-
-    def set_outlet_switchable(self, n: int, switchable: bool) -> None:
-        """Unlock outlet ``n`` for switching, or lock it where it is."""
-        raise NotImplementedError
-
     def register_device_keywords(self) -> None:
         """Register the keywords that describe the whole PDU."""
         self.keyword_registry.string("model",
@@ -103,17 +89,6 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
             getter=self.when_connected(f"state{key}", self.get_outlet_state, n),
             setter=self.when_connected(f"state{key}", self.set_outlet_state, n),
             description=f"Outlet {n} power state; write true/false to switch on/off.")
-        self.keyword_registry.string(
-            f"name{key}",
-            getter=self.when_connected(f"name{key}", self.get_outlet_name, n),
-            setter=self.when_connected(f"name{key}", self.set_outlet_name, n),
-            description=f"Outlet {n} name, as configured on the PDU.")
-        self.keyword_registry.bool(
-            f"switchable{key}",
-            getter=self.when_connected(f"switchable{key}", self.get_outlet_switchable, n),
-            setter=self.when_connected(f"switchable{key}", self.set_outlet_switchable, n),
-            description=f"Whether outlet {n} can be switched (True) or is locked "
-                        "in its current state (False); write to lock/unlock it.")
 
     def outlet_key(self, n: int) -> str:
         """Return the suffix naming outlet ``n`` in its keywords.
@@ -194,8 +169,10 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
         if not connect:
             self.disconnect()
             return
-        if not (self.host and self.username and self.password):
-            raise self._error("hardware.ip_address, username and password are all required")
+        if not self.host:
+            raise self._error("hardware.ip_address is required")
+        if self.needs_login and not (self.username and self.password):
+            raise self._error("hardware username and password are required")
         try:
             # The drivers report a refused connection to their own logger and
             # return normally, so check the result rather than trusting the call

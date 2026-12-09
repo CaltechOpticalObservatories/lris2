@@ -1193,7 +1193,7 @@
         "type": "custom",
         "name": "pdu",
         "label": "PDU",
-        "query": "pdu-137,pdu-ethercat",
+        "query": "pdu-137,pdu-ethercat,pdu-ethercat-dc",
         "multi": true,
         "includeAll": true,
         "current": {
@@ -1220,6 +1220,11 @@
             "selected": false,
             "text": "pdu-ethercat",
             "value": "pdu-ethercat"
+          },
+          {
+            "selected": false,
+            "text": "pdu-ethercat-dc",
+            "value": "pdu-ethercat-dc"
           }
         ]
       }

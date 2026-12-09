@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Daemon for a Phoenix Contact CAPAROC circuit breaker system, over Modbus/TCP.
+
+Config, connecting, and channel state come from PduDaemon, with each breaker
+channel as an outlet. This adds what a CAPAROC has: per-channel load current,
+status bits, trip count and nominal current, the supply voltage, total current
+and temperature at the power module, and a latched-error reset.
+"""
+
+from typing import Any
+
+from lris2.driver.pdu.src.caparoc_pm_mb import CaparocPmMb
+from pdu_base import PduDaemon, main
+
+
+class CaparocPdu(PduDaemon):  # type: ignore[misc]  # pylint: disable=W0223,R0904
+    """Daemon for one CAPAROC system behind a PM MB power module."""
+
+    default_port = 502
+    needs_login = False
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.dev = CaparocPmMb(log=True)
+
+    def connect(self) -> bool:
+        self.dev.connect(self.host, self.port)
+        return bool(self.dev.is_connected())
+
+    def disconnect(self) -> None:
+        self.dev.disconnect()
+
+    def is_connected(self) -> bool:
+        return bool(self.dev.is_connected())
+
+    def initialize(self) -> bool:
+        return bool(self.dev.initialize())
+
+    def reported_outlet_count(self) -> int | None:
+        return self.dev.outlet_count or None
+
+    def get_model(self) -> str:
+        return str(self.dev.model)
+
+    def get_firmware(self) -> str:
+        return str(self.dev.version)
+
+    def get_outlet_state(self, n: int) -> bool:
+        return bool(self._read(self.dev.outlet_status(n), f"channel {n} state"))
+
+    def set_outlet_state(self, n: int, on: bool) -> None:
+        self._confirm(self.dev.outlet_on(n) if on else self.dev.outlet_off(n),
+                      f"switch channel {n} {'on' if on else 'off'}")
+
+    def get_serial(self) -> str:
+        """Return the power module serial number."""
+        return str(self.dev.serial)
+
+    def get_voltage(self) -> float:
+        """Return the supply voltage at the power module in volts."""
+        return float(self._read(self.dev.get_input_voltage(), "input voltage"))
+
+    def get_total_current(self) -> float:
+        """Return the total current through all channels in amps."""
+        return float(self._read(self.dev.get_total_current(), "total current"))
+
+    def get_temperature(self) -> float:
+        """Return the power module temperature in degrees C."""
+        return float(self._read(self.dev.get_temperature(), "temperature"))
+
+    def get_alarms(self) -> int:
+        """Return the power module status bits, 0 when healthy."""
+        return int(self._read(self.dev.get_global_status(), "global status"))
+
+    def reset_errors(self) -> None:
+        """Clear latched channel errors on every breaker module."""
+        self._confirm(self.dev.reset_errors(), "reset channel errors")
+
+    def get_channel_current(self, n: int) -> float:
+        """Return channel ``n`` load current in amps."""
+        return float(self._read(self.dev.get_channel_current(n), f"channel {n} current"))
+
+    def get_channel_alarms(self, n: int) -> int:
+        """Return channel ``n`` status bits, 0 when healthy."""
+        return int(self._read(self.dev.get_channel_status(n), f"channel {n} status"))
+
+    def get_channel_trips(self, n: int) -> int:
+        """Return how often channel ``n`` has tripped since its counter was reset."""
+        return int(self._read(self.dev.get_atomic_value(f"errors{n}"), f"channel {n} trips"))
+
+    def get_nominal_current(self, n: int) -> int:
+        """Return channel ``n`` nominal (trip) current in amps."""
+        return int(self._read(self.dev.get_nominal_current(n), f"channel {n} nominal current"))
+
+    def set_nominal_current(self, n: int, amps: int) -> None:
+        """Set channel ``n`` nominal (trip) current in amps."""
+        self._confirm(self.dev.set_nominal_current(n, amps), f"set channel {n} nominal current")
+
+    def register_device_keywords(self) -> None:
+        super().register_device_keywords()
+        registry = self.keyword_registry
+        registry.string("serial", getter=self.when_connected("serial", self.get_serial),
+                        description="Power module serial number.")
+        registry.float("voltage", getter=self.when_connected("voltage", self.get_voltage),
+                       units="V", description="Supply voltage at the power module.")
+        registry.float("current", getter=self.when_connected("current", self.get_total_current),
+                       units="A", description="Total current through all channels.")
+        registry.float("temperature",
+                       getter=self.when_connected("temperature", self.get_temperature),
+                       units="C", description="Power module internal temperature.")
+        registry.int("alarms", getter=self.when_connected("alarms", self.get_alarms),
+                     description="Power module status bits, 0 when healthy: 1 undervoltage, "
+                                 "2 overvoltage, 4 channel error, 8 80% load warning, "
+                                 "16 system current too high.")
+        registry.trigger("reseterrors",
+                         action=self.when_connected("reseterrors", self.reset_errors),
+                         description="Clear latched channel errors on every breaker module.")
+
+    def register_outlet_keywords(self, n: int) -> None:
+        super().register_outlet_keywords(n)
+        key = self.outlet_key(n)
+        registry = self.keyword_registry
+        registry.float(f"current{key}",
+                       getter=self.when_connected(f"current{key}", self.get_channel_current, n),
+                       units="A", description=f"Channel {n} load current (0.1 A resolution).")
+        registry.int(f"alarms{key}",
+                     getter=self.when_connected(f"alarms{key}", self.get_channel_alarms, n),
+                     description=f"Channel {n} status bits, 0 when healthy: 1 80% load "
+                                 "warning, 2 overload, 4 short circuit, 8 hardware error, "
+                                 "16 voltage error, 32 module current too high, "
+                                 "64 system current too high.")
+        registry.int(f"trips{key}",
+                     getter=self.when_connected(f"trips{key}", self.get_channel_trips, n),
+                     description=f"Channel {n} trip count.")
+        registry.int(f"nominal{key}",
+                     getter=self.when_connected(f"nominal{key}", self.get_nominal_current, n),
+                     setter=self.when_connected(f"nominal{key}", self.set_nominal_current, n),
+                     units="A", description=f"Channel {n} nominal (trip) current.")
+
+    @staticmethod
+    def _read(value: Any, what: str) -> Any:
+        """Raise when the driver could not read a value."""
+        if value is None:
+            raise RuntimeError(f"failed to read {what}")
+        return value
+
+
+if __name__ == '__main__':
+    main(CaparocPdu, "LRIS2 Phoenix Contact CAPAROC daemon")

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Daemon for the Eaton EMAT-08/10 PDU, over Telnet.
 
-Config, connecting, and outlet state/name/lock come from PduDaemon. This adds
-what only an Eaton has: per-outlet current, power, energy and auto-restart,
-plus manufacturer and serial number.
+Config, connecting, and outlet state come from PduDaemon. This adds what only
+an Eaton has: outlet names and locks, per-outlet current, power, energy and
+auto-restart, plus manufacturer and serial number.
 """
 
 from typing import Any
@@ -52,15 +52,19 @@ class EatonPdu(PduDaemon):  # pylint: disable=W0223,too-many-public-methods
                       f"switch outlet {n} {'on' if on else 'off'}")
 
     def get_outlet_name(self, n: int) -> str:
+        """Return the name configured on the PDU for outlet ``n``."""
         return str(self._outlet(n, "name"))
 
     def set_outlet_name(self, n: int, name: str) -> None:
+        """Rename outlet ``n`` on the PDU."""
         self._confirm(self.dev.set_outlet_name(n, name), f"rename outlet {n}")
 
     def get_outlet_switchable(self, n: int) -> bool:
+        """Return True when outlet ``n`` may be switched, False when locked."""
         return bool(self._outlet(n, "switchable"))
 
     def set_outlet_switchable(self, n: int, switchable: bool) -> None:
+        """Unlock outlet ``n`` for switching, or lock it where it is."""
         # The driver has no setter for Switchable, so build one from its GET template
         path = self.dev.get_outlet_commands["switchable"][0].format(n=n)
         self._confirm(self.dev._send_command(  # pylint: disable=protected-access
@@ -111,6 +115,17 @@ class EatonPdu(PduDaemon):  # pylint: disable=W0223,too-many-public-methods
     def register_outlet_keywords(self, n: int) -> None:
         super().register_outlet_keywords(n)
         key = self.outlet_key(n)
+        self.keyword_registry.string(
+            f"name{key}",
+            getter=self.when_connected(f"name{key}", self.get_outlet_name, n),
+            setter=self.when_connected(f"name{key}", self.set_outlet_name, n),
+            description=f"Outlet {n} name, as configured on the PDU.")
+        self.keyword_registry.bool(
+            f"switchable{key}",
+            getter=self.when_connected(f"switchable{key}", self.get_outlet_switchable, n),
+            setter=self.when_connected(f"switchable{key}", self.set_outlet_switchable, n),
+            description=f"Whether outlet {n} can be switched (True) or is locked "
+                        "in its current state (False); write to lock/unlock it.")
         self.keyword_registry.float(
             f"current{key}",
             getter=self.when_connected(f"current{key}", self.get_outlet_current, n),
