@@ -56,7 +56,7 @@ collections:
   csu_hardware:
     peer: lris2.csu-hardware
     keywords: ["boardtemp%", "i2tmotor%", "i2tstage%", "current%", "supply%",
-               "ismoving%", "isenabled%", "error%", "plcstate", "isconnected"]
+               "ismoving%", "isenabled%", "error%", "online%", "plcstate", "isconnected"]
     interval_s: 10.0
     timeout_s: 5.0
   pdu_ethercat:

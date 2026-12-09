@@ -453,7 +453,7 @@
     {
       "type": "state-timeline",
       "title": "Bars",
-      "description": "Per bar: green while enabled, blue while moving",
+      "description": "Per bar: green while enabled, blue while moving, red while its drive is off the bus",
       "id": 8,
       "datasource": {
         "type": "influxdb",
@@ -471,7 +471,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^(isenabled|ismoving)[0-9]+$/)\n  |> map(fn: (r) => ({_time: r._time, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\"),\n      _value: if not r._value then 0 else if strings.hasPrefix(v: r._measurement, prefix: \"ismoving\") then 2 else 1}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)",
+          "query": "import \"regexp\"\nimport \"strings\"\nfrom(bucket: \"LRIS2\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.peer == \"csu-hardware\" and r._measurement =~ /^(isenabled|ismoving|online)[0-9]+$/)\n  |> map(fn: (r) => ({_time: r._time, _field: \"CSU-\" + (if strings.strlen(v: regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\")) == 1 then \"0\" else \"\") + regexp.replaceAllString(r: /^[a-z0-9]*[a-z]/, v: r._measurement, t: \"\"),\n      _value: if strings.hasPrefix(v: r._measurement, prefix: \"online\") then (if r._value then 0 else 3) else if not r._value then 0 else if strings.hasPrefix(v: r._measurement, prefix: \"ismoving\") then 2 else 1}))\n  |> group(columns: [\"_field\"])\n  |> sort(columns: [\"_time\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)",
           "refId": "A"
         }
       ],
@@ -497,6 +497,10 @@
                 "2": {
                   "text": "moving",
                   "color": "blue"
+                },
+                "3": {
+                  "text": "offline",
+                  "color": "red"
                 }
               }
             }

@@ -9,7 +9,8 @@ END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[FOR i := 1 TO GVL_Axes.nAxisCount DO
-    fbAxis[i](stAxis := GVL_Axes.Axis[i], Ref := GVL_Axes.AxisRef[i]);
+    fbAxis[i](nDriveState := GVL_Axes.aDriveState[i],
+              stAxis := GVL_Axes.Axis[i], Ref := GVL_Axes.AxisRef[i]);
 END_FOR
 ]]></ST>
     </Implementation>

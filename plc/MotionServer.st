@@ -48,6 +48,7 @@ STRUCT
     bHomed    : BOOL;      // the NC axis is referenced
     nSeq      : UDINT;     // ++ on each completed command; the client's
                            // completion handshake, robust to missed polls
+    bOnline   : BOOL;      // the drive is on the bus and in EtherCAT OP
 END_STRUCT
 END_TYPE
 
@@ -65,13 +66,24 @@ VAR_GLOBAL
     nAxisCount : INT := 23;
     Axis       : ARRAY [1..24] OF ST_Axis;
     AxisRef    : ARRAY [1..24] OF AXIS_REF;   // AxisRef[1] -> NC Axis 1 -> CSU-0
+    // EtherCAT InfoData State of the drive box behind AxisRef[i], linked by setup-csu.ps1
+    aDriveState AT %I* : ARRAY [1..24] OF UINT;
 END_VAR
 
 // ===================== POU: FB_AxisServer (FUNCTION_BLOCK) =====================
 FUNCTION_BLOCK FB_AxisServer
+VAR_INPUT
+    nDriveState : UINT;      // EtherCAT InfoData State of this axis's drive box
+END_VAR
 VAR_IN_OUT
     stAxis : ST_Axis;
     Ref    : AXIS_REF;
+END_VAR
+VAR CONSTANT
+    // Low nibble is the AL state and bits 4..11 flag errors, a missing slave or a
+    // link fault; the top nibble only reports which ports have a link
+    STATE_MASK : UINT := 16#0FFF;
+    STATE_OP   : UINT := 16#0008;
 END_VAR
 VAR
     fbPower     : MC_Power;
@@ -97,6 +109,7 @@ fbStatus(Axis := Ref, Enable := TRUE);
 stAxis.Sts.fPosition := Ref.NcToPlc.ActPos;
 stAxis.Sts.bHomed    := Ref.Status.Homed;  // MC_ReadStatus above refreshes Ref.Status
 stAxis.Sts.fVelocity := Ref.NcToPlc.ActVelo;
+stAxis.Sts.bOnline   := (nDriveState AND STATE_MASK) = STATE_OP;
 stAxis.Sts.bEnabled  := fbPower.Status;
 stAxis.Sts.bMoving   := fbStatus.DiscreteMotion OR fbStatus.ContinuousMotion
                         OR fbStatus.Homing OR fbStatus.Stopping;
@@ -197,5 +210,6 @@ VAR
 END_VAR
 
 FOR i := 1 TO GVL_Axes.nAxisCount DO
-    fbAxis[i](stAxis := GVL_Axes.Axis[i], Ref := GVL_Axes.AxisRef[i]);
+    fbAxis[i](nDriveState := GVL_Axes.aDriveState[i],
+              stAxis := GVL_Axes.Axis[i], Ref := GVL_Axes.AxisRef[i]);
 END_FOR
