@@ -63,6 +63,9 @@ collections:
     peer: l2power.pdu-ethercat
     keywords: ["state%", "current%", "power%", "energy%"]
     timeout_s: 10.0
+  pdu_ethercat_dc:
+    peer: l2power.pdu-ethercat-dc
+    keywords: ["state%", "current%", "alarms%", "trips%", "voltage", "temperature"]
 
 logging:
   level: INFO

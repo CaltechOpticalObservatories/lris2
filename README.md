@@ -118,6 +118,7 @@ and one script per PDU family:
 
 ```bash
 uv run daemons/l2power/eaton_pdu -c config/l2power/l2power_pdu_137.yaml
+uv run daemons/l2power/caparoc_pdu -c config/l2power/l2power_pdu_ethercat_dc.yaml
 libby modify l2power.pdu-137.state3 false
 ```
 
