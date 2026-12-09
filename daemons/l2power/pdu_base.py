@@ -9,6 +9,7 @@ import argparse
 import os
 import re
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -17,8 +18,11 @@ from lris2.daemon import Lris2Daemon
 # Errors a hardware call raises when the PDU refuses or garbles a command
 HARDWARE_ERRORS = (RuntimeError, ValueError, OSError)
 
+# Seconds between reconnect attempts while the PDU is unreachable
+RECONNECT_INTERVAL = 30.0
 
-class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
+
+class PduDaemon(Lris2Daemon):  # pylint: disable=W0223,R0902
     """Base class for a daemon that controls one networked PDU."""
 
     default_port = 23
@@ -35,6 +39,8 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
         self.outlet_count = 0
         self.outlet_names: dict[int, str] = {}
         self.dev: Any = None
+        self._keep_connected = False
+        self._last_reconnect = 0.0
 
     def connect(self) -> bool:
         """Open a session to the PDU, True when it is up."""
@@ -103,7 +109,7 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
                        *args: Any) -> Callable[..., Any]:
         """Wrap a hardware call for a keyword so failures reach lasterror."""
         def call(*value: Any) -> Any:
-            if not self._connected():
+            if not self._reconnected():
                 raise self._error(f"{label}: not connected to the PDU")
             try:
                 return func(*args, *value)
@@ -165,7 +171,23 @@ class PduDaemon(Lris2Daemon):  # pylint: disable=W0223
     def _connected(self) -> bool:
         return self.dev is not None and bool(self.is_connected())
 
+    def _reconnected(self) -> bool:
+        """Return whether the PDU is connected, reconnecting a lost connection."""
+        if self._connected():
+            return True
+        now = time.monotonic()
+        if not self._keep_connected or now - self._last_reconnect < RECONNECT_INTERVAL:
+            return False
+        self._last_reconnect = now
+        try:
+            self._set_connected(True)
+        except RuntimeError:
+            return False
+        self.logger.info("Reconnected to PDU at %s:%s", self.host, self.port)
+        return True
+
     def _set_connected(self, connect: bool) -> None:
+        self._keep_connected = connect
         if not connect:
             self.disconnect()
             return
