@@ -6,14 +6,22 @@ import importlib.machinery
 import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from libby.keyword import Keyword
 from libby.keyword_registry import KeywordRegistry
 
 FOLDER = Path(__file__).parent.parent / "daemons" / "l2power"
+
+
+def stub_driver(module_name: str, class_name: str) -> None:
+    """Stand in for a vendor driver, since CI checks out lris2 without its submodules."""
+    module = ModuleType(module_name)
+    setattr(module, class_name, MagicMock)
+    sys.modules[module_name] = module
 
 
 def load_daemon(script: str) -> Any:
@@ -27,6 +35,8 @@ def load_daemon(script: str) -> Any:
     return module
 
 
+stub_driver("lris2.driver.pdu.src.caparoc_pm_mb", "CaparocPmMb")
+stub_driver("lris2.driver.pdu.src.emat08_10", "EatonEMAT")
 caparoc = load_daemon("caparoc_pdu")
 eaton = load_daemon("eaton_pdu")
 
