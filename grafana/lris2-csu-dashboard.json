@@ -405,7 +405,7 @@
             "type": "influxdb",
             "uid": "edy7o8tiy9s00e"
           },
-          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r.peer =~ /^${pdu:regex}$/ and r._measurement =~ /^power(_[A-Za-z0-9_]+|[0-9]+)$/)\n  |> last()\n  |> group()\n  |> max(column: \"_time\")\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))",
+          "query": "from(bucket: \"LRIS2\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r.peer =~ /^${pdu:regex}$/ and r._measurement =~ /^state(_[A-Za-z0-9_]+|[0-9]+)$/)\n  |> last()\n  |> group()\n  |> max(column: \"_time\")\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))",
           "refId": "A"
         }
       ],
