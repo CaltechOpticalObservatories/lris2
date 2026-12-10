@@ -14,6 +14,7 @@ STRUCT
     bHomed    : BOOL;      // the NC axis is referenced
     nSeq      : UDINT;     // ++ on each completed command; the client's
                            // completion handshake, robust to missed polls
+    bOnline   : BOOL;      // the drive is on the bus and in EtherCAT OP
 END_STRUCT
 END_TYPE
 ]]></Declaration>

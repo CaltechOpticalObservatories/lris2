@@ -135,9 +135,10 @@ For running daemons as services, see [`systemd/README.md`](systemd/README.md).
 Two daemons serve the configurable slit unit:
 
 - `lris2.csu-hardware` (`daemons/csu/hardware`): every bar's position,
-  velocity, enable, halt, reference (`home{n}`, `homed{n}`), travel limits (`limits{n}`) and
-  fault, plus drive telemetry (board
-  temperature, I2t, current, supply), for engineering, telemetry and debugging.
+  velocity, enable, halt, reference (`home{n}`, `homed{n}`), travel limits (`limits{n}`),
+  fault, and whether its drive is on the bus in EtherCAT OP (`online{n}`), plus
+  drive telemetry (board temperature, I2t, current, supply), for engineering,
+  telemetry and debugging.
   It drives the PLC motion server over ADS through coo-ethercat. While the PLC
   is unreachable, bar keywords fail at once and `plcstate` reads `unreachable`.
   Bar and telemetry keywords accept readings up to 0.5 s old, cached in
@@ -194,7 +195,13 @@ them until csu-hardware restarts; settled values go into the config.
 The PLC program's source is `plc/MotionServer.st`. After editing it, run
 `python plc/gen_tc.py` to regenerate the object files in
 `plc/csu-motion-server/`, then `plc/setup-csu.ps1 -Activate` on the XAE PC to
-install and activate them.
+install and activate them. `-DriveBoxes` lists the XAE path of the drive box behind
+each NC axis, in axis order, so the PLC can link its EtherCAT state:
+
+```powershell
+.\plc\setup-csu.ps1 -Solution <solution.sln> -Activate `
+    -DriveBoxes (1..23 | ForEach-Object { "Device 1 (EtherCAT)^Drive $_ (EPOS4)" })
+```
 
 The browser demo in [`scripts/csu_demo`](scripts/csu_demo/README.md) drives the
 bars through `lris2.csu-hardware` and lays them out from the csu daemon's

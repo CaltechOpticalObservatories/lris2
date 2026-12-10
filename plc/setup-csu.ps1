@@ -4,17 +4,23 @@ Install the CSU motion server into a TwinCAT project through the Automation Inte
 
 .DESCRIPTION
 Opens the solution in a hidden TcXaeShell, replaces the PLC project's objects with
-the sources in csu-motion-server, builds, links GVL_Axes.AxisRef[N] to NC Axis N,
-and saves. With -Activate it also activates the configuration and starts the PLC
-with its boot project. Close TcXaeShell before running; both would edit the same files.
+the sources in csu-motion-server, builds, links GVL_Axes.AxisRef[N] to NC Axis N
+and GVL_Axes.aDriveState[N] to the InfoData State of DriveBoxes[N-1], and saves.
+With -Activate it also activates the configuration and starts the PLC with its boot
+project. Close TcXaeShell before running; both would edit the same files.
 #>
 param(
     [Parameter(Mandatory)] [string] $Solution,
     [string] $PlcProject = "Untitled1",
     [int] $AxisCount = 23,
+    # XAE tree path under I/O Devices of the drive box behind each NC axis, in axis order
+    [string[]] $DriveBoxes = @(),
     [switch] $Activate
 )
 $ErrorActionPreference = "Stop"
+if ($DriveBoxes.Count -ne $AxisCount) {
+    throw "DriveBoxes names $($DriveBoxes.Count) boxes; it needs one per axis ($AxisCount)"
+}
 $sources = Join-Path $PSScriptRoot "csu-motion-server"
 $importOrder = "E_MoveMode", "ST_AxisCmd", "ST_AxisSts", "ST_Axis", "GVL_Axes", "FB_AxisServer", "MAIN"
 $folderFor = @{ ".TcDUT" = "DUTs"; ".TcGVL" = "GVLs"; ".TcPOU" = "POUs" }
@@ -68,6 +74,14 @@ function Connect-Axes($sys, $instance) {
     Write-Output "linked AxisRef[1..$AxisCount] to NC Axis 1..$AxisCount"
 }
 
+function Connect-DriveStates($sys, $instance) {
+    for ($n = 1; $n -le $AxisCount; $n++) {
+        $box = $DriveBoxes[$n - 1]
+        $sys.LinkVariables("$instance^PlcTask Inputs^GVL_Axes.aDriveState[$n]", "TIID^$box^InfoData^State")
+    }
+    Write-Output "linked aDriveState[1..$AxisCount] to the drive boxes' InfoData State"
+}
+
 [MessageFilter]::Register()
 $dte = $null
 try {
@@ -80,6 +94,7 @@ try {
     Import-Sources $sys $base
     Assert-BuildClean $dte
     Connect-Axes $sys "TIPC^$PlcProject^$PlcProject Instance"
+    Connect-DriveStates $sys "TIPC^$PlcProject^$PlcProject Instance"
     $dte.ExecuteCommand("File.SaveAll")
     Write-Output "saved"
 

@@ -136,6 +136,8 @@ class CsuKeywords:
                                    "e.g. 0 once jogged fully open")
         registry.bool(f"homed{n}", getter=self._guard(lambda: bool(field("homed"))),
                       description=f"{axis.name} position is referenced")
+        registry.bool(f"online{n}", getter=self._guard(lambda: bool(field("online"))),
+                      description=f"{axis.name} drive is on the bus and in EtherCAT OP")
         registry.dict(f"limits{n}", getter=lambda: travel_of(axis),
                       setter=self._guard(lambda value: self.set_travel(axis, value)),
                       description=f"{axis.name} travel as {{min_position, max_position}} in "

@@ -2,9 +2,18 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.12">
   <POU Name="FB_AxisServer" Id="{24548479-bf30-5f24-94a6-3a8e23c7c7dc}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_AxisServer
+VAR_INPUT
+    nDriveState : UINT;      // EtherCAT InfoData State of this axis's drive box
+END_VAR
 VAR_IN_OUT
     stAxis : ST_Axis;
     Ref    : AXIS_REF;
+END_VAR
+VAR CONSTANT
+    // Low nibble is the AL state and bits 4..11 flag errors, a missing slave or a
+    // link fault; the top nibble only reports which ports have a link
+    STATE_MASK : UINT := 16#0FFF;
+    STATE_OP   : UINT := 16#0008;
 END_VAR
 VAR
     fbPower     : MC_Power;
@@ -31,6 +40,7 @@ fbStatus(Axis := Ref, Enable := TRUE);
 stAxis.Sts.fPosition := Ref.NcToPlc.ActPos;
 stAxis.Sts.bHomed    := Ref.Status.Homed;  // MC_ReadStatus above refreshes Ref.Status
 stAxis.Sts.fVelocity := Ref.NcToPlc.ActVelo;
+stAxis.Sts.bOnline   := (nDriveState AND STATE_MASK) = STATE_OP;
 stAxis.Sts.bEnabled  := fbPower.Status;
 stAxis.Sts.bMoving   := fbStatus.DiscreteMotion OR fbStatus.ContinuousMotion
                         OR fbStatus.Homing OR fbStatus.Stopping;

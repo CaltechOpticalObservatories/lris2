@@ -80,7 +80,7 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 2.0) -> None:
 
 def test_every_bar_gets_its_keywords(keywords: dict[str, Keyword]) -> None:
     per_bar = {"positionvalue", "velocity", "ismoving", "isenabled", "error", "halt", "reset", "home",
-               "homed", "limits",
+               "homed", "online", "limits",
                *(item.keyword for item in TELEMETRY)}
     expected = {f"{name}{n}" for name in per_bar for n in (0, 6)} | {"ismoving", "halt", "status", "telemetry"}
     assert set(keywords) == expected
@@ -210,6 +210,22 @@ def test_home_references_a_still_bar_where_it_stands(axes: AxisSet,
     assert axes.axis("CSU-0").position == pytest.approx(-2.0)
     assert read(keywords, "homed0") is True
     assert json.loads(read(keywords, "status"))["CSU-0"]["homed"] is True
+
+
+def test_online_follows_each_drive(axes: AxisSet, keywords: dict[str, Keyword],
+                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    """A drive off the bus reads offline on its own bar only."""
+    original = axes.backend.read_axes_fields
+
+    def dropped(configs: Any, fields: Any) -> Any:
+        snapshot = original(configs, fields)
+        snapshot["CSU-6"]["online"] = False
+        return snapshot
+
+    monkeypatch.setattr(axes.backend, "read_axes_fields", dropped)
+    assert read(keywords, "online0") is True
+    assert read(keywords, "online6") is False
+    assert json.loads(read(keywords, "status"))["CSU-6"]["online"] is False
 
 
 def test_home_is_refused_while_the_bar_moves(keywords: dict[str, Keyword]) -> None:

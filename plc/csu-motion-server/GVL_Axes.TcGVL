@@ -7,6 +7,8 @@ VAR_GLOBAL
     nAxisCount : INT := 23;
     Axis       : ARRAY [1..24] OF ST_Axis;
     AxisRef    : ARRAY [1..24] OF AXIS_REF;   // AxisRef[1] -> NC Axis 1 -> CSU-0
+    // EtherCAT InfoData State of the drive box behind AxisRef[i], linked by setup-csu.ps1
+    aDriveState AT %I* : ARRAY [1..24] OF UINT;
 END_VAR
 ]]></Declaration>
   </GVL>
