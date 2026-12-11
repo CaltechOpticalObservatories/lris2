@@ -1,10 +1,14 @@
-import sys
+import logging
+
 import numpy as np
-from PyQt6.QtWidgets import QApplication, QWidget, QHBoxLayout
+from PyQt6.QtWidgets import QWidget, QHBoxLayout
 from PyQt6.QtCore import pyqtSlot
 from matplotlib.backends.backend_qtagg import FigureCanvas
 from matplotlib.figure import Figure
 import matplotlib.patches as patches
+
+logger = logging.getLogger(__name__)
+UNAVAILABLE = "Sky image unavailable"
 
 
 class MplCanvas(FigureCanvas):
@@ -18,25 +22,11 @@ class SkyImageView(QWidget):
     def __init__(self):
         super().__init__()
 
-        self.offline = True
-
         # Create the Matplotlib canvas
         self.canvas = MplCanvas(self, width=5, height=4, dpi=100)
-        self.canvas.axes.clear()
-        self.canvas.axes.axis('off')
         self.canvas.figure.set_facecolor('none')
-
-        placeholder_text = "Run Mask Generation to update Skyview"
-        self.canvas.axes.text(
-            0.5, 0.5, placeholder_text,
-            horizontalalignment='center',
-            verticalalignment='center',
-            transform=self.canvas.axes.transAxes,
-            fontsize=14,
-            color='grey'
-        )
-        self.canvas.draw()
-        
+        self.message = ""
+        self._show_message("Run Mask Generation to update Skyview")
 
         layout = QHBoxLayout()
         layout.setSpacing(0)
@@ -47,14 +37,34 @@ class SkyImageView(QWidget):
         self.resize(self.sizeHint())
 
     def update_image(self,slitmask):
-        if not self.offline:
-            self.show_image(slitmask.generate_skyview())
-        else:
-            print("No skyview due to being offline")
+        """Fetch the DSS image around the mask; say so if it can't be fetched (e.g. no network)."""
+        try:
+            data = slitmask.generate_skyview()
+        except Exception:  # network and archive errors come in many types; none should crash the GUI
+            logger.warning("sky view: could not fetch the sky image", exc_info=True)
+            self._show_message(UNAVAILABLE)
+            return
+        self.show_image(data)
+
+    def _show_message(self, text):
+        """Replace the image with a line of grey text."""
+        self.message = text
+        self.canvas.axes.clear()
+        self.canvas.axes.axis('off')
+        self.canvas.axes.text(
+            0.5, 0.5, text,
+            horizontalalignment='center',
+            verticalalignment='center',
+            transform=self.canvas.axes.transAxes,
+            fontsize=14,
+            color='grey'
+        )
+        self.canvas.draw()
 
     pyqtSlot(np.ndarray)
     def show_image(self, data: np.ndarray):
 
+        self.message = ""
         # Clear previous plot
         self.canvas.axes.clear()
         self.canvas.axes.imshow(data, origin='lower', cmap='gray')

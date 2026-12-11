@@ -5,7 +5,6 @@ astropy>=7.1
 astroquery>=0.4.10  # Gaia star lists and the DSS sky image
 matplotlib>=3.10  # sky view
 numpy>=2.0
-requests>=2.32  # online check
 libby @ git+https://github.com/CaltechOpticalObservatories/libby.git  # the lris2.csu daemon
 
 # Tests

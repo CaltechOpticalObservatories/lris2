@@ -70,7 +70,7 @@ def build_mask(slits: Iterable[Mapping[str, Any]],
             right = OPENING_MM
         if bars.get("left") is None or bars.get("right") is None:
             plan.reshaped.append(row)
-        plan.mask[str(row)] = [round((left + right) / 2 - CENTER_MM, 4), round(right - left, 4)]
+        plan.mask[str(row)] = [(left + right) / 2 - CENTER_MM, right - left]
     plan.dropped.sort()
     plan.reshaped.sort()
     return plan
