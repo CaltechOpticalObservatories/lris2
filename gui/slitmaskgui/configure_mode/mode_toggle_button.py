@@ -1,18 +1,5 @@
-from PyQt6.QtWidgets import QPushButton, QWidget, QVBoxLayout, QDialog, QSizePolicy, QHBoxLayout
+from PyQt6.QtWidgets import QPushButton, QWidget, QSizePolicy, QHBoxLayout
 from PyQt6.QtCore import pyqtSignal, QSize
-from slitmaskgui.configure_mode.csu_worker import CSUWorkerThread
-from slitmaskgui.configure_mode.mask_controller import MaskControllerWidget
-from lris2csu.remote import CSURemote
-import socket
-
-
-"""
-will define in a better way later
-"""
-# remote = CSURemote('tcp://131.215.200.105:5571')
-HOST = '131.215.200.105'
-PORT = 5571
-conection = 'tcp://131.215.200.105:5571'
 
 
 class ShowControllerButton(QWidget):
@@ -44,18 +31,3 @@ class ShowControllerButton(QWidget):
     def on_button_clicked(self):
         #handle button click
         self.start_communication()
-    #     self.check_if_connected()
-    # def check_if_connected(self):
-    #     try:
-    #         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-    #             s.connect((HOST, PORT))
-    #             s.send(b"some data")
-    #         self.controller_class.connection_status.setText('Connection Status:\nCONNECTED')
-    #     except ConnectionRefusedError as e:
-    #         self.controller_class.connection_status.setText('Connection Status:\nCSU NOT CONNECTED')
-    
-
-
-
-
-

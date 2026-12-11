@@ -44,7 +44,6 @@ class MaskGenWidget(QWidget):
             QSizePolicy.Policy.Preferred,
             QSizePolicy.Policy.Expanding
         )
-        #------------------------definitions----------------------------
         logger.info("mask_gen_widget: doing definitions")
 
         import_target_list_button = QPushButton(text = "Import Target List")
@@ -52,16 +51,19 @@ class MaskGenWidget(QWidget):
         self.center_of_mask = QLineEdit("00 00 00.00 +00 00 00.00")
         self.slit_width = QLineEdit("0.7")
         self.use_center_of_priority = QCheckBox("Use Center of Priority")
+        # Bar ids (0..71) the CSU has bars on; None uses all 72 rows
+        self.available_bars = None
+        self.rows_label = QLabel()
+        self.rows_label.setWordWrap(True)
+        self.set_available_rows(None)
         run_button = QPushButton(text="Run")
 
         #worry about the formatting of center_of_mask later
 
-        #-----------------------------connections---------------------------
         logger.info("mask_gen_widget: doing connections")
         import_target_list_button.clicked.connect(self.starlist_file_button_clicked)
         run_button.clicked.connect(self.run_button)
 
-        #------------------------------------------layout-------------------------
         logger.info("mask_gen_widget: defining the layout")
         group_box = QGroupBox("MASK GENERATION")
         main_layout = QVBoxLayout()
@@ -97,6 +99,7 @@ class MaskGenWidget(QWidget):
         group_layout.addWidget(import_target_list_button)
         group_layout.addLayout(below_layout)
         group_layout.addWidget(self.use_center_of_priority)
+        group_layout.addWidget(self.rows_label)
         group_layout.addStretch(40)
         group_layout.addWidget(run_button)
         group_box.setLayout(group_layout)
@@ -106,7 +109,6 @@ class MaskGenWidget(QWidget):
         main_layout.addWidget(group_box)
 
         self.setLayout(main_layout)
-        #-----------------------------------------------
     
     def sizeHint(self):
         return QSize(300,400)
@@ -140,7 +142,6 @@ class MaskGenWidget(QWidget):
         pa = 0
         
 
-        #--------------------------run mask gen --------------------------
         logger.info("mask_gen_widget: running mask gen")
         try:
             target_list = TargetList(self.star_file_path)
@@ -148,7 +149,9 @@ class MaskGenWidget(QWidget):
             logger.info("maks_gen_widget: run button was clicked by no file selected")
             self.starlist_file_button_clicked()
             target_list = TargetList(self.star_file_path)
-        slit_mask = StarList(target_list.send_json(),ra,dec,slit_width=width,use_center_of_priority=self.use_center_of_priority.isChecked())
+        slit_mask = StarList(target_list.send_json(),ra,dec,slit_width=width,
+                             use_center_of_priority=self.use_center_of_priority.isChecked(),
+                             available_bars=self.available_bars)
         interactive_slit_mask = slit_mask.send_interactive_slit_list()
 
         if interactive_slit_mask:
@@ -158,24 +161,35 @@ class MaskGenWidget(QWidget):
             logger.info("mask_gen_widget: sending mask config to mask_configurations")
             self.send_mask_config.emit([mask_name,slit_mask.send_mask(mask_name=mask_name)]) #this is temporary I have no clue what I will actually send back (at le¡ast the format of it)
             self.change_wavelength_data.emit(slit_mask.send_list_for_wavelength())
-        #--------------------------------------------------------------------------
         else:
             self.error_catching()
 
+    def set_available_rows(self, bars):
+        """Generate masks on these bar ids only (from the csu daemon); None for all 72 rows."""
+        self.available_bars = None if bars is None else frozenset(bars)
+        if self.available_bars is None:
+            self.rows_label.setText("Rows: all 72 (CSU not connected)")
+        else:
+            rows = sorted(bar + 1 for bar in self.available_bars)
+            self.rows_label.setText(f"Rows: {_ranges(rows)} ({len(rows)} on the CSU)")
+
     def error_catching(self):
         text = """The center you have selected is too far away from the list of stars. \nMaybe try selecting \"use center of priority\" or typing in a closer center"""
+        if self.available_bars is not None:
+            text += ("\n\nOnly the CSU's rows are used (" + self.rows_label.text()
+                     + "), so stars must fall on those rows.")
         self.error_widget = ErrorWidget(text)
         self.error_widget.show()
         if self.error_widget.exec() == QDialog.DialogCode.Accepted:
             pass
-    
-    
 
 
-
-
-
-
-            
-
-            
+def _ranges(rows):
+    """Write sorted row numbers compactly, e.g. 1-5, 7-12."""
+    spans = []
+    for row in rows:
+        if spans and row == spans[-1][1] + 1:
+            spans[-1][1] = row
+        else:
+            spans.append([row, row])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
