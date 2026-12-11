@@ -40,3 +40,10 @@ def sexagesimal(coord: SkyCoord) -> tuple[str, str]:
     ra = coord.ra.to_string(unit=u.hourangle, sep=" ", precision=2, pad=True)
     dec = coord.dec.to_string(unit=u.deg, sep=" ", precision=2, pad=True, alwayssign=True)
     return ra, dec
+
+
+def mask_center(entries) -> tuple[str, str]:
+    """Recover a saved mask's center from its first star, since a mask file doesn't store it."""
+    star = entries[0]
+    coord = SkyCoord(star["ra"], star["dec"], unit=(u.hourangle, u.deg), frame="icrs")
+    return sexagesimal(center_from_offset(coord, float(star["x_mm"]), float(star["y_mm"])))

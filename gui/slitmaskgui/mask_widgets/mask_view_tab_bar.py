@@ -7,6 +7,7 @@
 # from PyQt6.QtGui import QBrush, QPen, QPainter, QColor, QFont, QTransform
 # from slitmaskgui.mask_viewer import interactiveSlitMask, WavelengthView
 
+from slitmaskgui.backend.spectral import GRISMS
 from PyQt6.QtCore import pyqtSignal, Qt, QPoint, pyqtSlot
 from PyQt6.QtWidgets import (
     QTabWidget,
@@ -20,25 +21,8 @@ from PyQt6.QtWidgets import (
 class CustomComboBox(QComboBox):
     def __init__(self):
         super().__init__()
-        self.spectral_view_list = [
-            '[RED] Low Res Grism', 
-            '[RED] High Res Grism (Blue End)',
-            '[RED] High Res Grism (Red End)',
-            '[BLUE] Low Res Grism',
-            '[BLUE] High Res Grism (Blue End)',
-            '[BLUE] High Res Grism (Red End)',
-        ]
-
-        self.addItems(self.spectral_view_list)
-
-        self.passbands = { #this is all in nm
-            "red_low_res": (550,1000), #low end, high end
-            "red_high_blue": (550,775), 
-            "red_high_red": (775,1000),
-            "blue_low_res": (310,550), #low end, high end 
-            "blue_high_blue": (310,435),
-            "blue_high_red": (430,565), 
-        }
+        self.passbands = {grism: passband for grism, (_, passband, _) in GRISMS.items()}  # nm
+        self.addItems(label for label, _, _ in GRISMS.values())
 
     def showPopup(self):
         popup = self.view().window()

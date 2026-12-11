@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LRIS2 slitmask design</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='slitmask.css') }}">
+</head>
+<body>
+<header>
+  <h1>LRIS2 slitmask design</h1>
+  <span id="mask-title" class="chip">No mask</span>
+  <label class="button-like">Open mask…<input id="open-mask" type="file" accept=".json,application/json" hidden></label>
+  <button id="download" disabled>Download mask</button>
+</header>
+<div id="message" hidden></div>
+<main>
+  <section id="inputs">
+    <form id="mask-form">
+      <h2>Mask generation</h2>
+      <label>Mask name <input id="name" value="untitled" maxlength="60"></label>
+      <label>Starlist
+        <textarea id="starlist" rows="8" spellcheck="false"
+                  placeholder="Gaia_001  10 20 08.16 -10 04 04.6 2000.0 vmag=19.58 priority=403"></textarea>
+      </label>
+      <label class="button-like small">Load starlist file…<input id="starlist-file" type="file" hidden></label>
+      <label>Center RA/Dec <input id="center" value="00 00 00.00 +00 00 00.00" title="hh mm ss.ss +dd mm ss.ss"></label>
+      <label class="inline"><input id="use-priority" type="checkbox"> Use center of priority</label>
+      <label>Slit width <input id="slit-width" type="number" value="0.7" min="0.01" step="any"> arcsec</label>
+      <label>Rows <select id="rows"></select></label>
+      <button id="run" type="submit">Run</button>
+    </form>
+  </section>
+  <section id="views">
+    <nav id="tabs">
+      <button class="tab selected" data-tab="mask-view">Slit mask</button>
+      <button class="tab" data-tab="spectral-view">Spectral</button>
+      <button class="tab" data-tab="sky-view">Sky</button>
+    </nav>
+    <div id="mask-view" class="tab-body">
+      <div id="mask-info"></div>
+      <svg id="mask-svg" role="img" aria-label="Slit mask rows"></svg>
+    </div>
+    <div id="spectral-view" class="tab-body" hidden>
+      <div id="spectral-info"><select id="grism" aria-label="Grism"></select> <span id="spectral-summary"></span></div>
+      <svg id="spectral-svg" role="img" aria-label="Spectra on the CCD"></svg>
+    </div>
+    <div id="sky-view" class="tab-body" hidden>
+      <p id="sky-message">Run mask generation to see the sky.</p>
+      <img id="sky-image" alt="DSS sky image around the mask" hidden>
+    </div>
+  </section>
+  <section id="tables">
+    <h2>Slits</h2>
+    <div class="scroll"><table id="slit-table">
+      <thead><tr><th>Row</th><th>Center (mm)</th><th>Width (″)</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <h2>Targets</h2>
+    <div class="scroll"><table id="target-table">
+      <thead><tr><th>Name</th><th>Priority</th><th>Vmag</th><th>RA</th><th>Dec</th><th>Dist (′)</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='slitmask.js') }}"></script>
+</body>
+</html>
