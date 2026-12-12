@@ -64,6 +64,9 @@ class ControlKeywords:  # pylint: disable=too-many-instance-attributes
                                   "a write moves every placed bar of the rows named")
         registry.int("rows", getter=lambda: self._geometry.rows,
                      description="Rows of the CSU, numbered from 1")
+        registry.dict("geometry", getter=self.geometry,
+                      description="Slit opening width and center, and the narrowest pair "
+                                  "slit, in mm")
         registry.float("velocity", units="mm/s", getter=lambda: self._velocity,
                        setter=self.set_velocity,
                        description="Bar velocity used by mask moves")
@@ -79,6 +82,12 @@ class ControlKeywords:  # pylint: disable=too-many-instance-attributes
         registry.bool("ismoving", getter=self.ismoving, description="Any bar is moving")
         registry.string("status", getter=self.status_json,
                         description="Each row's slit and its bars' motion and fault as JSON")
+
+    def geometry(self) -> dict[str, float]:
+        """Return the slit geometry masks are checked against."""
+        return {"opening_mm": self._geometry.opening_mm,
+                "center_mm": self._geometry.center_mm,
+                "min_width_mm": self._geometry.min_width_mm}
 
     def start(self) -> None:
         """Start polling csu-hardware and running commands."""

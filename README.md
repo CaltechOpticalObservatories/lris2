@@ -159,6 +159,7 @@ The csu daemon's keywords:
 |---|---|
 | `mask` | Every slit as `{row: [x mm, width mm]}`; a write moves the placed bars of each row named |
 | `rows` | Rows of the CSU, numbered from 1 at the top |
+| `geometry` | `opening_mm`, `center_mm` and `min_width_mm` from `config/csu/csu.yaml` |
 | `velocity` | Bar velocity in mm/s for mask moves |
 | `reset` | Clear the fault of every faulted placed bar |
 | `stop` | Stop every bar, abandoning the command in progress |
