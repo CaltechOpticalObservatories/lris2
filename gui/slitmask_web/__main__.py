@@ -1,4 +1,5 @@
-"""Serve the slitmask design page: ``cd gui && python -m slitmask_web``."""
+"""Serve the slitmask design page: ``uv sync --extra slitmask-web``, then
+``cd gui && uv run python -m slitmask_web``."""
 from __future__ import annotations
 
 import argparse
