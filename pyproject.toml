@@ -26,7 +26,27 @@ lris2 = "lris2.cli:main"
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest>=8.4",
+]
+# What both slitmask tools share: mask generation in gui/slitmaskgui/backend
+slitmask = [
+    "astropy>=7.1",
+    "astroquery>=0.4.10",  # Gaia star lists and the DSS sky image
+    "matplotlib>=3.10",  # the sky view
+    "numpy>=2.0",
+]
+# The desktop slitmask GUI: uv sync --extra slitmask-gui. pytest-qt is here, not
+# in dev, because it stops pytest from starting when no Qt binding is installed
+slitmask-gui = [
+    "lris2[slitmask]",
+    "PyQt6>=6.9",
+    "pytest-qt>=4.5",
+]
+# The slitmask web page, which needs no Qt or display: uv sync --extra slitmask-web
+slitmask-web = [
+    "lris2[slitmask]",
+    "flask>=3.1",
+    "waitress>=3.0",
 ]
 # The CSU daemon, on the host that reaches the CSU PLC: install.sh --extra csu
 csu = [

@@ -8,7 +8,7 @@ LRIS2 Instrument Control Software
 - `config/` – one YAML per daemon instance, named for its `peer_id`
 - `systemd/` – per-instance env files and the host setup script
 - `grafana/` – Grafana dashboards, imported on meridian
-- `gui/` – Graphical interfaces (`slitmaskgui`, `demo`)
+- `gui/` – Slitmask tools: the desktop GUI (`slitmaskgui`) and web page (`slitmask_web`)
 - `scripts/` – AIT and utility scripts
 - `src/driver/` – Hardware driver submodules
 - `tests/` – Unit tests
@@ -207,6 +207,26 @@ The browser demo in [`scripts/csu_demo`](scripts/csu_demo/README.md) drives the
 bars through `lris2.csu-hardware` and lays them out from the csu daemon's
 `placement`.
 
+## The slitmask tools
+
+Both design slitmasks with the same mask generation (`gui/slitmaskgui/backend`)
+and use the same mask file. Install the one you need as an extra and run it
+from `gui/`:
+
+```bash
+# Desktop GUI, which also sends masks to the CSU through lris2.csu
+uv sync --all-packages --extra slitmask-gui
+cd gui && uv run python -m slitmaskgui.app
+
+# Web page, on a host with no display: http://127.0.0.1:8070
+uv sync --all-packages --extra slitmask-web
+cd gui && uv run python -m slitmask_web    # --host, --port, --csu-config
+```
+
+`uv sync` removes packages that its extras don't name, so list every extra a
+host needs in one command, e.g.
+`uv sync --all-packages --extra dev --extra csu --extra slitmask-gui --extra slitmask-web`.
+
 ## Testing
 
 Tests mirror the `src/` layout under `tests/`.
@@ -214,8 +234,12 @@ Tests mirror the `src/` layout under `tests/`.
 To run tests from the project root:
 
 ```bash
-pytest
+uv sync --all-packages --extra dev --extra slitmask-gui --extra slitmask-web
+uv run pytest
 ```
+
+Without `slitmask-gui` the desktop GUI's tests can't import PyQt6; run
+`uv run pytest tests/gui/slitmask_web` for the web page alone.
 
 ## Contributing
 

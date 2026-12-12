@@ -8,9 +8,7 @@ import json
 import os
 import numpy as np
 import logging
-from astropy.coordinates import SkyCoord
-import astropy.units as u
-from slitmaskgui.backend.projection import center_from_offset, sexagesimal
+from slitmaskgui.backend.projection import mask_center
 from slitmaskgui.backend.star_list import StarList
 from PyQt6.QtCore import Qt, QAbstractTableModel,QSize, QModelIndex, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -328,9 +326,7 @@ class MaskConfigurationsWidget(QWidget):
     
     def get_center(self,star_data):
         """Recover the mask center from the first star, since a mask file doesn't store it."""
-        star = star_data[0]
-        coord = SkyCoord(star["ra"],star["dec"], unit=(u.hourangle, u.deg), frame='icrs')
-        return sexagesimal(center_from_offset(coord, star["x_mm"], star["y_mm"]))
+        return mask_center(star_data)
     
     def emit_last_used_slitmask(self):
         self.send_to_csu.emit(self.last_used_slitmask)

@@ -108,4 +108,12 @@ class SlitMask:
         pass
 
 
-
+def row_ranges(rows):
+    """Write sorted row numbers compactly, e.g. 1-5, 7-12."""
+    spans = []
+    for row in rows:
+        if spans and row == spans[-1][1] + 1:
+            spans[-1][1] = row
+        else:
+            spans.append([row, row])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)

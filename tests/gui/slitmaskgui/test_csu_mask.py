@@ -79,3 +79,13 @@ def test_get_center_recovers_the_mask_center(qtbot):
     truth = SkyCoord("10 20 10.00", "-10 04 00.10", unit=(u.hourangle, u.deg))
     assert recovered.separation(truth).to(u.arcsec).value < 0.1
     assert (ra, dec) == sexagesimal(recovered)
+
+
+@pytest.mark.parametrize("x_mm", [12.34567, -45.67891, 0.123456])
+def test_one_bar_rows_reach_the_far_end_exactly(x_mm):
+    plan = build_mask([slit(0, x_mm=x_mm, width_arcsec=0.73), slit(1, x_mm=x_mm, width_arcsec=0.73)],
+                      {1: LEFT_ONLY, 2: RIGHT_ONLY})
+    x, width = plan.mask["1"]
+    assert abs(130.0 + x + width / 2 - OPENING_MM) < 1e-9  # not rounded away from the end
+    x, width = plan.mask["2"]
+    assert abs(130.0 + x - width / 2) < 1e-9

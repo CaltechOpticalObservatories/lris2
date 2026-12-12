@@ -1,6 +1,7 @@
 
 from slitmaskgui.mask_widgets.mask_objects import *
 from itertools import groupby
+from slitmaskgui.backend.spectral import CCD_HEIGHT, CCD_WIDTH, MAGNIFICATION_FACTOR, spectrum_length
 import logging
 from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QSize
 from PyQt6.QtGui import QPen, QColor, QFont
@@ -20,9 +21,6 @@ PLATE_SCALE = 0.7272 #(mm/arcsecond) on the sky
 CSU_HEIGHT = PLATE_SCALE*60*10 #height of csu in mm (height is 10 arcmin)
 CSU_WIDTH = PLATE_SCALE*60*5 #width of the csu in mm (widgth is 5 arcmin)
 MM_TO_PIXEL = 1 #this is a mm to pixel ratio, it is currently just made up
-MAGNIFICATION_FACTOR = 7.35
-CCD_HEIGHT = 61.2 #in mm
-CCD_WIDTH = 61.2 #in mm
 
 
 logger = logging.getLogger(__name__)
@@ -235,24 +233,7 @@ class WavelengthView(QWidget):
             length of the bar depending on selected grism
         """
 
-        x_low, x_high = passband[0]/1000, passband[1]/1000  #conversion from nm to microns
-
-        def compute_passband_endpoints(a: float, b: float, c: float, d: float, x: float) -> float:
-            return a * x**3 + b * x**2 + c * x + d
-
-        coefficients = {
-            "blue_low_res":   (276.612,  -424.636,  413.464, -120.251),
-            "blue_high_blue": (1694.055, -2185.377, 1398.040, -303.935),
-            "blue_high_red":  (791.523,  -1338.208, 1171.084, -348.142),
-            "red_low_res":    (21.979,   -60.775,   183.657,  -115.552),
-            "red_high_blue":  (117.366,  -273.597,  461.561,  -219.310),
-            "red_high_red":   (76.897,   -235.837,  479.807,  -292.794),
-        }
-        
-        a, b, c, d = coefficients[which_grism]
-        low_end = compute_passband_endpoints(a, b, c, d, x_low)
-        high_end = compute_passband_endpoints(a, b, c, d, x_high)
-        return max(0.0, high_end - low_end)
+        return spectrum_length(which_grism, passband)
     
     def get_farthest_bar_edge(self,scene):
         """ Locates the bar furthest to the right and returns the right edge x position of that bar """

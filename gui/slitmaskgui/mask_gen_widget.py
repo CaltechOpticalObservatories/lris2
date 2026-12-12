@@ -1,6 +1,7 @@
 
 from slitmaskgui.backend.input_targets import TargetList
 from slitmaskgui.backend.star_list import StarList
+from slitmaskgui.backend.mask_gen import row_ranges
 from slitmaskgui.mask_widgets.mask_objects import ErrorWidget
 import re
 import logging
@@ -171,7 +172,7 @@ class MaskGenWidget(QWidget):
             self.rows_label.setText("Rows: all 72 (CSU not connected)")
         else:
             rows = sorted(bar + 1 for bar in self.available_bars)
-            self.rows_label.setText(f"Rows: {_ranges(rows)} ({len(rows)} on the CSU)")
+            self.rows_label.setText(f"Rows: {row_ranges(rows)} ({len(rows)} on the CSU)")
 
     def error_catching(self):
         text = """The center you have selected is too far away from the list of stars. \nMaybe try selecting \"use center of priority\" or typing in a closer center"""
@@ -183,13 +184,3 @@ class MaskGenWidget(QWidget):
         if self.error_widget.exec() == QDialog.DialogCode.Accepted:
             pass
 
-
-def _ranges(rows):
-    """Write sorted row numbers compactly, e.g. 1-5, 7-12."""
-    spans = []
-    for row in rows:
-        if spans and row == spans[-1][1] + 1:
-            spans[-1][1] = row
-        else:
-            spans.append([row, row])
-    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
