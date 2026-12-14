@@ -1,0 +1,14 @@
+#setup
+'Dry run: axis B servo with zero gains and torque, so only the profile moves
+AB1
+MOB
+BRB=-1
+MTB=1
+KPB=0
+KIB=0
+KDB=0
+TLB=0
+OEB=0
+DPB=0
+SHB
+EN
