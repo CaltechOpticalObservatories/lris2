@@ -141,9 +141,11 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float = 3.0) -> None:
 
 def test_control_serves_only_the_user_keywords(control: dict[str, Keyword]) -> None:
     """The control daemon has no per-bar keywords."""
-    assert set(control) == {"mask", "rows", "velocity", "reset", "stop", "state", "calibrated",
-                            "ismoving", "status"}
+    assert set(control) == {"mask", "rows", "geometry", "velocity", "reset", "stop", "state",
+                            "calibrated", "ismoving", "status"}
     assert read(control, "rows") == 3
+    assert read(control, "geometry") == {"opening_mm": 260.0, "center_mm": 130.0,
+                                         "min_width_mm": csu_geometry.MIN_WIDTH_MM}
 
 
 def test_mask_enables_and_moves_both_bars_of_a_full_pair(
