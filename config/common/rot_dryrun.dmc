@@ -11,4 +11,18 @@ TLB=0
 OEB=0
 DPB=0
 SHB
+hbt=0
+hblim=20
+wdtrip=0
+XQ#wdog,1
+EN
+'Watchdog: stop B if the host has not zeroed hbt for hblim 100 ms ticks
+#wdog
+WT100
+hbt=hbt+1
+IF(hbt>hblim)&(_BGB=1)
+STB
+wdtrip=1
+ENDIF
+JP#wdog
 EN

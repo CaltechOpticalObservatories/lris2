@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -53,12 +54,23 @@ class FakeController:
     axis: FakeAxisState = field(default_factory=FakeAxisState)
     safety: FakeSafety = field(default_factory=FakeSafety)
     calls: list[tuple[Any, ...]] = field(default_factory=list)
+    variables: dict[str, float] = field(default_factory=dict)
     accept: bool = True
 
     def send_commands(self, commands):
         """Record commands"""
         self.calls.append(("send", tuple(commands)))
         return self.accept
+
+    def set_variable(self, name, value):
+        """Record and store a variable"""
+        self.calls.append(("set", name, value))
+        self.variables[name] = value
+        return self.accept
+
+    def get_variables(self, names):
+        """Return stored variables"""
+        return [self.variables.get(name, 0.0) for name in names]
 
     def download_program(self, program):
         """Record the program"""
@@ -182,16 +194,59 @@ def test_config_file_loads() -> None:
 
 
 def test_configure_runs_setup_then_sets_limits(controller: FakeController,
-                                                      tmp_path: Path) -> None:
-    """Setup runs before the soft limits are set."""
+                                               tmp_path: Path) -> None:
+    """Setup runs with threads halted, then the watchdog limit and soft limits are set."""
     program = tmp_path / "setup.dmc"
     program.write_text("#setup\nEN\n", encoding="utf-8")
-    Rotator(controller, make_config(setup_program=program)).configure()
+    rotator = Rotator(controller, make_config(setup_program=program, poll_s=60.0))
+    rotator.configure()
+    rotator.close()
     assert controller.calls == [
+        ("send", ("HX",)),
         ("download", "#setup\nEN\n"),
         ("execute", "#setup", 0),
+        ("set", "hblim", 20),
         ("limits", "B", -260_000, 260_000),
     ]
+
+
+def test_heartbeat_zeroes_the_watchdog_counter(controller: FakeController,
+                                               tmp_path: Path) -> None:
+    """The heartbeat keeps resetting the watchdog counter until closed."""
+    program = tmp_path / "setup.dmc"
+    program.write_text("EN\n", encoding="utf-8")
+    rotator = Rotator(controller, make_config(setup_program=program, poll_s=0.01))
+    rotator.configure()
+    deadline = time.monotonic() + 2.0
+    while ("set", "hbt", 0) not in controller.calls and time.monotonic() < deadline:
+        time.sleep(0.01)
+    rotator.close()
+    beats = controller.calls.count(("set", "hbt", 0))
+    time.sleep(0.05)
+    assert beats >= 1
+    assert controller.calls.count(("set", "hbt", 0)) == beats
+
+
+def test_watchdog_trip_is_reported_and_cleared_by_a_move(controller: FakeController,
+                                                        tmp_path: Path) -> None:
+    """A tripped watchdog shows in status, and the next move clears it."""
+    program = tmp_path / "setup.dmc"
+    program.write_text("EN\n", encoding="utf-8")
+    rotator = Rotator(controller, make_config(setup_program=program))
+    controller.variables["wdtrip"] = 1
+    assert rotator.status().watchdog_tripped
+    rotator.move(1.0)
+    assert not rotator.status().watchdog_tripped
+
+
+def test_track_faults_when_the_axis_stops_under_it(rotator: Any, controller: FakeController,
+                                                   clock: Clock) -> None:
+    """Tracking stops with a fault if the controller stops the jog, e.g. by the watchdog."""
+    rotator._demand = Demand(0.5, 0.01, clock.now)  # pylint: disable=protected-access
+    rotator.track_step()
+    controller.axis.in_motion = False
+    with pytest.raises(RotatorError):
+        rotator.track_step()
 
 
 def test_configure_raises_when_rejected(controller: FakeController) -> None:

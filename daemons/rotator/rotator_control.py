@@ -8,13 +8,19 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Protocol
 
 FULL_TURN_DEG: Final = 360.0
+# Variables shared with the setup program's watchdog thread, which counts 100 ms ticks in
+# the heartbeat variable and stops the axis once it passes the limit
+HEARTBEAT_VARIABLE: Final = "hbt"
+WATCHDOG_LIMIT_VARIABLE: Final = "hblim"
+WATCHDOG_TRIP_VARIABLE: Final = "wdtrip"
+WATCHDOG_TICK_S: Final = 0.1
 SETUP_TIMEOUT_S: Final = 10.0
 STOP_TIMEOUT_S: Final = 30.0
 WAIT_POLL_S: Final = 0.1
@@ -72,6 +78,12 @@ class AxisController(Protocol):
     def send_commands(self, commands: Iterable[str]) -> bool:
         """Send raw configuration commands"""
 
+    def set_variable(self, name: str, value: float) -> bool:
+        """Set a program variable"""
+
+    def get_variables(self, names: Sequence[str]) -> list[float] | None:
+        """Read program variables"""
+
     def download_program(self, program: str) -> bool:
         """Replace the controller program"""
 
@@ -126,6 +138,8 @@ class RotatorConfig:  # pylint: disable=too-many-instance-attributes
     sector_input: int | None = None
     setup_program: Path | None = None
     setup_label: str = "#setup"
+    # Time without a host heartbeat after which the setup program's watchdog stops the axis
+    watchdog_s: float = 2.0
     # Farthest the track start may be from the current angle; slew first beyond it
     track_capture_deg: float = 1.0
     poll_s: float = 0.2
@@ -169,6 +183,7 @@ class RotatorStatus:  # pylint: disable=too-many-instance-attributes
     forward_limit: bool
     reverse_limit: bool
     sector_positive: bool | None
+    watchdog_tripped: bool
     fault: str
 
 
@@ -197,6 +212,8 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         self._track_error_deg: float | None = None
         self._stop_tracking = threading.Event()
         self._tracker: threading.Thread | None = None
+        self._stop_heartbeat = threading.Event()
+        self._heartbeat: threading.Thread | None = None
 
     def counts(self, angle_deg: float) -> int:
         """Return the axis position for an angle"""
@@ -212,16 +229,44 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         return round(self._config.direction * speed_deg_s * self._config.counts_per_degree)
 
     def configure(self) -> None:
-        """Run the setup program, then set the soft limits on the controller"""
+        """Run the setup program and start its heartbeat, then set the soft limits"""
         config = self._config
         if config.setup_program is not None:
             self._run_setup(config.setup_program.read_text(encoding="utf-8"))
+            ticks = round(config.watchdog_s / WATCHDOG_TICK_S)
+            if not self._controller.set_variable(WATCHDOG_LIMIT_VARIABLE, ticks):
+                raise RotatorError("Controller rejected the watchdog limit")
+            self._start_heartbeat()
         limits = sorted((self.counts(config.soft_min_deg), self.counts(config.soft_max_deg)))
         if not self._controller.set_position_limits(config.axis, *limits):
             raise RotatorError("Controller rejected the soft limits")
 
+    def _start_heartbeat(self) -> None:
+        if self._heartbeat is not None:
+            return
+        self._stop_heartbeat.clear()
+        self._heartbeat = threading.Thread(target=self._beat, name="rotator-heartbeat",
+                                           daemon=True)
+        self._heartbeat.start()
+
+    def _beat(self) -> None:
+        while not self._stop_heartbeat.wait(self._config.poll_s):
+            if not self._controller.set_variable(HEARTBEAT_VARIABLE, 0):
+                self._logger.warning("Rotator heartbeat not acknowledged")
+
+    def close(self) -> None:
+        """Stop tracking and the heartbeat; the watchdog then stops any motion left running"""
+        self._stop_tracking.set()
+        self._stop_heartbeat.set()
+        for thread in (self._tracker, self._heartbeat):
+            if thread is not None:
+                thread.join()
+        self._tracker = self._heartbeat = None
+
     def _run_setup(self, program: str) -> None:
-        if not (self._controller.download_program(program)
+        # Halt running threads, such as an earlier watchdog, so the controller takes a new program
+        if not (self._controller.send_commands(["HX"])
+                and self._controller.download_program(program)
                 and self._controller.execute_program(self._config.setup_label)):
             raise RotatorError("Controller rejected the setup program")
         deadline = time.monotonic() + SETUP_TIMEOUT_S
@@ -300,7 +345,8 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         # JG and SP share one speed register, so a jog leaves the slew speed overwritten
         speed = abs(self._speed_counts(config.slew_speed_deg_s))
         acceleration = abs(self._speed_counts(config.acceleration_deg_s2))
-        if not (self._controller.set_motion_profile(config.axis, speed, acceleration)
+        if not (self._clear_watchdog()
+                and self._controller.set_motion_profile(config.axis, speed, acceleration)
                 and self._controller.move_absolute(config.axis, self.counts(angle_deg))):
             raise RotatorError(f"Controller rejected the move to {angle_deg:.4f} deg")
         with self._lock:
@@ -323,6 +369,8 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         if abs(start - current) > self._config.track_capture_deg:
             raise RotatorError(f"Track start {start:.4f} deg is {start - current:+.4f} deg away; "
                                "slew first")
+        if not self._clear_watchdog():
+            raise RotatorError("Controller rejected the watchdog reset")
         with self._lock:
             self._demand_offset_deg = start - demand.at(now)
             self._demand = demand
@@ -351,7 +399,10 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         target = demand.at(self._clock()) + offset
         if not self._config.soft_min_deg <= target <= self._config.soft_max_deg:
             raise RotatorError(f"Track demand {target:.4f} deg reached the soft limit; unwind")
-        error = target - self.angle()
+        state = self._axis_state()
+        if self._jogging and not state.in_motion:
+            raise RotatorError("Rotator stopped while tracking (watchdog, limit or abort)")
+        error = target - self._angle_of(state)
         limit = self._config.max_track_speed_deg_s
         speed = max(-limit, min(limit, demand.rate_deg_s + self._config.track_gain_per_s * error))
         counts = self._speed_counts(speed)
@@ -392,6 +443,17 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
                     raise RotatorError("Rotator did not stop")
                 time.sleep(WAIT_POLL_S)
 
+    def _clear_watchdog(self) -> bool:
+        if self._config.setup_program is None:
+            return True
+        return self._controller.set_variable(WATCHDOG_TRIP_VARIABLE, 0)
+
+    def _watchdog_tripped(self) -> bool:
+        if self._config.setup_program is None:
+            return False
+        values = self._controller.get_variables([WATCHDOG_TRIP_VARIABLE])
+        return bool(values and values[0])
+
     def halt(self) -> None:
         """Stop any motion and tracking"""
         self._end_tracking()
@@ -405,6 +467,7 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         state = self._axis_state()
         safety = self._controller.get_controller_state()
         sector = self._config.sector_input
+        tripped = self._watchdog_tripped()
         with self._lock:
             if self._mode is Mode.MOVING and not state.in_motion:
                 self._mode = Mode.IDLE
@@ -425,5 +488,6 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
                 reverse_limit=state.reverse_limit_active,
                 sector_positive=None if sector is None or safety is None
                 else safety.input_state(sector),
+                watchdog_tripped=tripped,
                 fault=self._fault,
             )
