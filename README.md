@@ -216,7 +216,7 @@ centre, soft limits inside the +/-265 deg hard stops, and move, slew, track,
 unwind and halt. Motion is refused while ELO or the abort input is active or the
 axis is off. The setup program runs a watchdog thread on the controller that
 stops the axis when the library's heartbeat has been silent for `watchdog_s`,
-so motion never outlives the host. `config/common/rot.yaml` holds the scaling,
+so motion never outlives the host. `config/rot/rot.yaml` holds the scaling,
 limits and speeds. With
 only the controller connected, `feedback: reference` reads the angle from the
 commanded position, and `rot_dryrun.dmc` sets axis B up to run its profile with
