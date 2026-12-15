@@ -1,0 +1,26 @@
+#
+# The instrument rotator on its Galil DMC-4143. Angles are mechanical degrees from
+# the cable wrap centre; the hard stops sit at +/-265 deg.
+
+peer_id: rot
+group_id: lris2
+
+hardware:
+  address: 192.168.30.220
+  axes: ABCD
+
+rotator:
+  axis: B
+  # Lika load encoder: 2^20 counts per turn, 330-tooth bearing gear to 14-tooth encoder pinion
+  counts_per_degree: 68656.76
+  soft_min_deg: -260.0
+  soft_max_deg: 260.0
+  slew_speed_deg_s: 1.5
+  acceleration_deg_s2: 0.5
+  max_track_speed_deg_s: 0.05
+  track_gain_per_s: 0.5
+  track_tolerance_deg: 0.0028   # 10 arcsec
+  sector_input: 6
+  # Dry run with only the controller connected: angle from the commanded position
+  feedback: reference
+  setup_program: rot_dryrun.dmc

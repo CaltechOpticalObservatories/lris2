@@ -208,6 +208,20 @@ The browser demo in [`scripts/csu_demo`](scripts/csu_demo/README.md) drives the
 bars through `lris2.csu-hardware` and lays them out from the csu daemon's
 `placement`.
 
+## The rotator
+
+`daemons/rotator/rotator_control.py` drives the instrument rotator on its Galil
+DMC-4143 through the `galil` driver: angles in degrees from the cable wrap
+centre, soft limits inside the +/-265 deg hard stops, and move, slew, track,
+unwind and halt. Motion is refused while ELO or the abort input is active or the
+axis is off. The setup program runs a watchdog thread on the controller that
+stops the axis when the library's heartbeat has been silent for `watchdog_s`,
+so motion never outlives the host. `config/rot/rot.yaml` holds the scaling,
+limits and speeds. With
+only the controller connected, `feedback: reference` reads the angle from the
+commanded position, and `rot_dryrun.dmc` sets axis B up to run its profile with
+zero output.
+
 ## Testing
 
 Tests mirror the `src/` layout under `tests/`.
