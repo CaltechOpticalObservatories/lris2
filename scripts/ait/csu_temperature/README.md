@@ -35,5 +35,8 @@ uv run python temperature_charts.py runs/2026-12-08.csv runs/runlog.csv \
 ```
 
 `--chip` and `--ambient` name the logger columns of the RTD on the EPOS4 of bar `--bar` and of
-the ambient RTD. `LRIS2_INFLUX_URL` overrides the default `http://meridian.caltech.edu:8086`.
+the ambient RTD. Those two columns are reconverted from the firmware's linear PT1000 reading
+with the Callendar-Van Dusen curve; `--reference-ohm` (default 10200, twice the 5.1 kΩ R1 that
+both excitation currents share) rescales them to a measured reference. `LRIS2_INFLUX_URL` overrides the default
+`http://meridian.caltech.edu:8086`.
 Motion shading comes from `ismovingN`, which the keygrabber samples every 10 s, so moves shorter than that may not show.

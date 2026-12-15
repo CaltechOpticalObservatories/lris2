@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
+import math
 import os
 import re
 import sys
@@ -33,6 +34,15 @@ FLUX: Final = """from(bucket: "{bucket}")
   |> filter(fn: (r) => r.peer == "{peer}" and r._field == "value"
                        and r._measurement =~ /^({boardtemp}|{ismoving})[0-9]+$/)
   |> keep(columns: ["_time", "_measurement", "_value"])"""
+
+# Conversion in the zephyr-hispec-mtc firmware: linear PT1000, both IOUTs sharing R1 (2 x 5.1 kOhm)
+FIRMWARE_R0_OHM: Final = 1000.0
+FIRMWARE_OHM_PER_C: Final = 3.85
+FIRMWARE_REFERENCE_OHM: Final = 10200.0
+# IEC 60751 Callendar-Van Dusen coefficients for 0 °C and above
+CVD_A: Final = 3.9083e-3
+CVD_B: Final = -5.775e-7
+RTD_NOTE: Final = "RTDs uncalibrated"
 
 STEADY_WINDOW: Final = datetime.timedelta(minutes=5)
 COOLED_MARGIN_C: Final = 1.0
@@ -132,6 +142,29 @@ def read_sensors(path: Path) -> dict[str, Series]:
                 if celsius:
                     samples[sensor].append((utc, float(celsius)))
     return {sensor: Series.from_samples(rows) for sensor, rows in samples.items()}
+
+
+def firmware_resistance(celsius: float, reference_ohm: float) -> float:
+    """Return the RTD resistance behind a logged reading, rescaled to reference_ohm."""
+    logged_ohm = FIRMWARE_R0_OHM + FIRMWARE_OHM_PER_C * celsius
+    return logged_ohm * reference_ohm / FIRMWARE_REFERENCE_OHM
+
+
+def cvd_celsius(ohm: float) -> float:
+    """Invert the Callendar-Van Dusen PT1000 curve."""
+    ratio = ohm / FIRMWARE_R0_OHM
+    return (-CVD_A + math.sqrt(CVD_A**2 - 4 * CVD_B * (1 - ratio))) / (2 * CVD_B)
+
+
+def recompute_rtds(sensors: Mapping[str, Series], columns: Iterable[str],
+                   reference_ohm: float) -> dict[str, Series]:
+    """Reconvert the RTD columns with Callendar-Van Dusen and the given reference resistance."""
+    recomputed = dict(sensors)
+    for column in columns:
+        if trace := sensors.get(column):
+            recomputed[column] = Series(trace.times, tuple(
+                cvd_celsius(firmware_resistance(c, reference_ohm)) for c in trace.values))
+    return recomputed
 
 
 def telemetry_from_records(
@@ -265,7 +298,7 @@ class RunTraces:
 def plot_temperatures(traces: RunTraces, out_dir: Path) -> Path:
     """Chart the three traces in °C with motion shaded."""
     run = traces.run
-    figure, axes = new_axes(f"{run.name}: drive temperatures", "Temperature (°C)", run)
+    figure, axes = new_axes(f"{run.name}: drive temperatures ({RTD_NOTE})", "Temperature (°C)", run)
     shade_motion(axes, run, traces.moving)
     for label, trace, color in traces.labelled():
         axes.plot(trace.minutes_since(run.start), trace.values, color=color, linewidth=2,
@@ -277,7 +310,8 @@ def plot_temperatures(traces: RunTraces, out_dir: Path) -> Path:
 def plot_rise(traces: RunTraces, out_dir: Path) -> Path:
     """Chart the on-chip RTD and boardtemp as rise above ambient."""
     run = traces.run
-    figure, axes = new_axes(f"{run.name}: rise above ambient", "Above ambient (°C)", run)
+    figure, axes = new_axes(f"{run.name}: rise above ambient ({RTD_NOTE})", "Above ambient (°C)",
+                            run)
     shade_motion(axes, run, traces.moving)
     for label, trace, color in traces.labelled()[:2]:
         rise = np.array(trace.values) - traces.ambient.at(trace.times)
@@ -378,6 +412,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--bar", type=int, required=True, help="bar whose EPOS4 carries the RTD")
     parser.add_argument("--chip", required=True, help="logger column of the RTD on the EPOS4")
     parser.add_argument("--ambient", required=True, help="logger column of the ambient RTD")
+    parser.add_argument("--reference-ohm", type=float, default=FIRMWARE_REFERENCE_OHM,
+                        help="reference resistance the RTD readings are ratioed against")
     parser.add_argument("--out", type=Path, default=Path("charts"), help="output folder")
     parser.add_argument("--org", default=DEFAULT_ORG)
     parser.add_argument("--bucket", default=DEFAULT_BUCKET)
@@ -394,8 +430,9 @@ def main(argv: list[str] | None = None) -> int:
     archive = InfluxArchive(url=os.environ.get(URL_ENV, DEFAULT_URL), org=options.org,
                             bucket=options.bucket, token=token)
     setup = RtdSetup(bar_number=options.bar, chip=options.chip, ambient=options.ambient)
-    make_charts(read_runs(options.runs), setup, read_sensors(options.sensors), archive,
-                options.out)
+    sensors = recompute_rtds(read_sensors(options.sensors), (setup.chip, setup.ambient),
+                             options.reference_ohm)
+    make_charts(read_runs(options.runs), setup, sensors, archive, options.out)
     print((options.out / "summary.md").read_text(encoding="utf-8"), end="")
     return 0
 

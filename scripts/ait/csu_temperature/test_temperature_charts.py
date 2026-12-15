@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from temperature_charts import (RtdSetup, Run, Series, Telemetry, make_charts, motion_spans,
-                                read_runs, read_sensors, summarize, telemetry_from_records)
+from temperature_charts import (FIRMWARE_REFERENCE_OHM, RtdSetup, Run, Series, Telemetry,
+                                cvd_celsius, firmware_resistance, make_charts, motion_spans,
+                                read_runs, read_sensors, recompute_rtds, summarize,
+                                telemetry_from_records)
 
 START = datetime.datetime(2026, 12, 9, 18, 0, tzinfo=datetime.UTC)
 SETUP = RtdSetup(bar_number=3, chip="sensor-1", ambient="sensor-2")
@@ -102,3 +104,24 @@ def test_make_charts_rejects_run_without_board_samples(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="boardtemp3"):
         make_charts([Run("T1", START, minutes(1))], SETUP, sensors, lambda *_: Telemetry(),
                     tmp_path)
+
+
+@pytest.mark.parametrize(("ohm", "celsius"), [(1000.0, 0.0), (1077.935, 20.0), (1232.419, 60.0)])
+def test_cvd_celsius_matches_iec_60751(ohm: float, celsius: float) -> None:
+    """Invert the PT1000 curve at its IEC 60751 resistances."""
+    assert cvd_celsius(ohm) == pytest.approx(celsius, abs=1e-3)
+
+
+def test_firmware_resistance_inverts_linear_conversion() -> None:
+    """Recover the firmware's resistance and rescale it to another reference."""
+    assert firmware_resistance(20.0, FIRMWARE_REFERENCE_OHM) == pytest.approx(1077.0)
+    assert firmware_resistance(0.0, 2 * FIRMWARE_REFERENCE_OHM) == pytest.approx(2000.0)
+
+
+def test_recompute_rtds_converts_only_rtd_columns() -> None:
+    """Reconvert the named RTD columns and leave the others as logged."""
+    sensors = {"sensor-1": series((0, 20.243)), "adc-chip": series((0, 14.0))}
+    recomputed = recompute_rtds(sensors, ("sensor-1", "sensor-2"), FIRMWARE_REFERENCE_OHM)
+    assert recomputed["sensor-1"].values[0] == pytest.approx(20.0, abs=1e-3)
+    assert recomputed["adc-chip"] == sensors["adc-chip"]
+    assert "sensor-2" not in recomputed
