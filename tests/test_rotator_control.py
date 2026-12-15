@@ -17,7 +17,7 @@ control = importlib.import_module("rotator_control")
 Demand, Mode, Rotator, RotatorConfig, RotatorError = (
     control.Demand, control.Mode, control.Rotator, control.RotatorConfig, control.RotatorError)
 
-CONFIG = Path(__file__).parent.parent / "config" / "common" / "rot.yaml"
+CONFIG = Path(__file__).parent.parent / "config" / "rot" / "rot.yaml"
 COUNTS_PER_DEGREE = 1000.0
 
 
