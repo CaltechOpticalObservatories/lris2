@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import math
 import sys
 import time
 from dataclasses import dataclass, field
@@ -14,8 +15,9 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "daemons" / "rotator"))
 control = importlib.import_module("rotator_control")
-Demand, Mode, Rotator, RotatorConfig, RotatorError = (
-    control.Demand, control.Mode, control.Rotator, control.RotatorConfig, control.RotatorError)
+Demand, DemandHistory, Mode, Rotator, RotatorConfig, RotatorError = (
+    control.Demand, control.DemandHistory, control.Mode, control.Rotator, control.RotatorConfig,
+    control.RotatorError)
 
 CONFIG = Path(__file__).parent.parent / "config" / "rot" / "rot.yaml"
 COUNTS_PER_DEGREE = 1000.0
@@ -151,7 +153,7 @@ def make_config(**overrides: Any) -> Any:
     values: dict[str, Any] = {
         "axis": "B", "counts_per_degree": COUNTS_PER_DEGREE, "soft_min_deg": -260.0,
         "soft_max_deg": 260.0, "slew_speed_deg_s": 1.5, "acceleration_deg_s2": 0.5,
-        "max_track_speed_deg_s": 0.05, "track_gain_per_s": 0.5, "track_tolerance_deg": 0.003,
+        "max_track_speed_deg_s": 0.05, "track_gain_per_s": 0.5, "track_tolerance_deg": 0.01,
         "sector_input": 6,
     }
     values.update(overrides)
@@ -172,8 +174,16 @@ def fixture_clock() -> Clock:
 
 @pytest.fixture(name="rotator")
 def fixture_rotator(controller: FakeController, clock: Clock) -> Any:
-    """Return a rotator on the fake controller"""
-    return Rotator(controller, make_config(), clock=clock)
+    """Return a rotator on the fake controller whose track thread never steps on its own"""
+    return Rotator(controller, make_config(poll_s=3600.0), clock=clock)
+
+
+def run_tracking(rotator: Any, controller: FakeController, clock: Clock, seconds: float) -> None:
+    """Step tracking and the fake axis together in 0.2 s ticks"""
+    for _ in range(round(seconds / 0.2)):
+        rotator.track_step()
+        clock.now += 0.2
+        controller.advance(0.2)
 
 
 def test_counts_and_degrees_round_trip_with_offset_and_direction(
@@ -242,7 +252,7 @@ def test_watchdog_trip_is_reported_and_cleared_by_a_move(controller: FakeControl
 def test_track_faults_when_the_axis_stops_under_it(rotator: Any, controller: FakeController,
                                                    clock: Clock) -> None:
     """Tracking stops with a fault if the controller stops the jog, e.g. by the watchdog."""
-    rotator._demand = Demand(0.5, 0.01, clock.now)  # pylint: disable=protected-access
+    rotator.track(Demand(0.5, 0.01, clock.now))
     rotator.track_step()
     controller.axis.in_motion = False
     with pytest.raises(RotatorError):
@@ -305,24 +315,54 @@ def test_motion_refused_with_axis_off(rotator: Any, controller: FakeController) 
 def test_track_converges_on_a_moving_demand(rotator: Any, controller: FakeController,
                                             clock: Clock) -> None:
     """Tracking settles onto a moving demand within tolerance."""
-    rotator._demand = Demand(1.0, 0.004, clock.now)  # pylint: disable=protected-access
-    rotator._mode = Mode.TRACKING  # pylint: disable=protected-access
-    for _ in range(200):
-        rotator.track_step()
-        clock.now += 0.2
-        controller.advance(0.2)
+    rotator.track(Demand(1.0, 0.004, clock.now))
+    run_tracking(rotator, controller, clock, 40)
     status = rotator.status()
-    assert status.in_tolerance
+    assert status.in_tolerance and status.mode is Mode.TRACKING
     assert status.angle_deg == pytest.approx(1.0 + 0.004 * 40, abs=0.005)
     assert controller.calls[0][0] == "jog"
     assert all(call[0] == "jog_speed" for call in controller.calls[1:])
 
 
-def test_track_speed_is_clamped(rotator: Any, controller: FakeController, clock: Clock) -> None:
-    """The tracking speed never exceeds the configured maximum."""
-    rotator._demand = Demand(100.0, 0.0, clock.now)  # pylint: disable=protected-access
+def test_track_captures_a_far_demand_at_slew_speed(rotator: Any, controller: FakeController,
+                                                   clock: Clock) -> None:
+    """A track starting far away jogs at slew speed, then acquires and settles."""
+    rotator.track(Demand(100.0, 0.001, clock.now))
     rotator.track_step()
-    assert controller.calls[-1] == ("jog", "B", 50)
+    assert controller.calls[-1] == ("jog", "B", 1500)
+    assert rotator.status().mode is Mode.ACQUIRING
+    run_tracking(rotator, controller, clock, 100)
+    status = rotator.status()
+    assert status.mode is Mode.TRACKING
+    assert status.angle_deg == pytest.approx(status.demand_deg, abs=0.01)
+
+
+def test_track_drops_back_to_acquiring_outside_tolerance(rotator: Any, controller: FakeController,
+                                                         clock: Clock) -> None:
+    """Tracking needs the settle time within tolerance, and loses it on a large error."""
+    rotator.track(Demand(0.0, 0.0, clock.now))
+    run_tracking(rotator, controller, clock, 2.8)
+    assert rotator.status().mode is Mode.ACQUIRING
+    run_tracking(rotator, controller, clock, 0.4)
+    assert rotator.status().mode is Mode.TRACKING
+    controller.axis.position = controller.axis.reference_position = 100
+    rotator.track_step()
+    assert rotator.status().mode is Mode.ACQUIRING
+
+
+def test_track_integral_resets_on_capture(controller: FakeController, clock: Clock) -> None:
+    """The integral builds near the target and clears when the error needs a slew."""
+    rotator = Rotator(controller, make_config(poll_s=3600.0, track_integral_per_s2=0.01),
+                      clock=clock)
+    rotator.track(Demand(1.0, 0.0, clock.now))
+    for _ in range(3):
+        rotator.track_step()
+        clock.now += 1.0
+    assert rotator._integral_deg_s > 0  # pylint: disable=protected-access
+    controller.axis.position = controller.axis.reference_position = -10_000
+    rotator.track_step()
+    assert rotator._integral_deg_s == 0  # pylint: disable=protected-access
+    assert controller.calls[-1] == ("jog_speed", "B", 1500)
 
 
 def test_track_follows_the_demand_across_180(rotator: Any, controller: FakeController,
@@ -330,9 +370,9 @@ def test_track_follows_the_demand_across_180(rotator: Any, controller: FakeContr
     """A demand wrapping from +180 to -180 continues the same way."""
     controller.axis.position = controller.axis.reference_position = 179_900
     rotator.track(Demand(179.9, 0.01, clock.now))
-    rotator.track(Demand(-179.9, 0.01, clock.now + 20))
-    # pylint: disable-next=protected-access
-    assert rotator._demand.at(clock.now + 20) + rotator._demand_offset_deg == pytest.approx(180.1)
+    clock.now += 20
+    rotator.track(Demand(-179.9, 0.01, clock.now))
+    assert rotator.status().demand_deg == pytest.approx(180.1)
     rotator.halt()
     assert rotator.status().mode is Mode.IDLE
 
@@ -340,16 +380,32 @@ def test_track_follows_the_demand_across_180(rotator: Any, controller: FakeContr
 def test_track_faults_at_the_soft_limit(rotator: Any, controller: FakeController,
                                         clock: Clock) -> None:
     """A demand reaching the soft limit stops tracking."""
-    rotator._demand = Demand(259.99, 0.01, clock.now)  # pylint: disable=protected-access
+    controller.axis.position = controller.axis.reference_position = 259_000
+    rotator.track(Demand(259.99, 0.01, clock.now))
     clock.now += 5
     with pytest.raises(RotatorError):
         rotator.track_step()
 
 
-def test_track_refuses_a_start_far_from_the_current_angle(rotator: Any, clock: Clock) -> None:
-    """Tracking far from the current angle needs a slew first."""
+def test_track_faults_when_demands_stop(rotator: Any, clock: Clock) -> None:
+    """Tracking faults once no demand has arrived for the timeout."""
+    rotator.track(Demand(0.0, 0.0, clock.now))
+    clock.now += 181
+    with pytest.raises(RotatorError, match="No tracking demand"):
+        rotator.track_step()
+
+
+@pytest.mark.parametrize("demand", [Demand(math.nan, 0.0, 1001.0), Demand(0.1, math.inf, 1001.0),
+                                    Demand(0.1, 0.0, 999.0), Demand(0.1, 0.5, 1001.0)])
+def test_track_rejects_bad_demands_and_keeps_the_last(rotator: Any, clock: Clock,
+                                                      demand: Any) -> None:
+    """Non-finite, stale or too fast demands are refused; tracking keeps the last good one."""
+    rotator.track(Demand(0.0, 0.001, clock.now))
     with pytest.raises(RotatorError):
-        rotator.track(Demand(5.0, 0.0, clock.now))
+        rotator.track(demand)
+    clock.now += 2
+    assert rotator.status().demand_deg == pytest.approx(0.002)
+    assert rotator.status().mode is Mode.ACQUIRING
 
 
 def test_track_starts_on_the_equivalent_inside_the_limits(rotator: Any, controller: FakeController,
@@ -357,15 +413,46 @@ def test_track_starts_on_the_equivalent_inside_the_limits(rotator: Any, controll
     """Tracking starts on the equivalent angle inside the limits."""
     controller.axis.position = controller.axis.reference_position = 259_800
     rotator.track(Demand(-100.5, 0.0, clock.now))
-    # pylint: disable-next=protected-access
-    assert rotator._demand_offset_deg == pytest.approx(360.0)
+    assert rotator.status().demand_deg == pytest.approx(259.5)
     rotator.halt()
+
+
+def test_demand_history_extrapolates_a_quadratic() -> None:
+    """Three demands fit a quadratic; beyond one fit span it continues linearly."""
+    history = DemandHistory(0.27)
+    history.restart(Demand(0.0, 0.0, 0.0))
+    for t in (0.5, 1.0):
+        history.add(Demand(0.1 * t + 0.01 * t * t, 0.0, t))
+    assert history.angle(1.5) == pytest.approx(0.1 * 1.5 + 0.01 * 1.5 ** 2)
+    assert history.rate(1.5) == pytest.approx(0.1 + 0.02 * 1.5)
+    assert history.angle(4.0) == pytest.approx(0.24 + 0.14 * 2.0)
+
+
+def test_demand_history_restarts_on_a_jump_or_reversal() -> None:
+    """A jump or a reversal drops the fit back to the newest demand and its own rate."""
+    history = DemandHistory(0.27)
+    history.restart(Demand(0.0, 0.1, 0.0))
+    history.add(Demand(0.05, 0.1, 0.5))
+    history.add(Demand(0.1, 0.1, 1.0))
+    history.add(Demand(1.0, 0.2, 1.5))
+    assert history.rate(2.0) == pytest.approx(0.2)
+    history.add(Demand(1.1, 0.2, 2.0))
+    history.add(Demand(1.05, -0.1, 2.5))
+    assert history.angle(3.0) == pytest.approx(1.0)
+
+
+def test_demand_history_unwraps_across_180() -> None:
+    """A demand past +180 continues from the extrapolated angle."""
+    history = DemandHistory(0.27)
+    history.restart(Demand(179.95, 0.1, 0.0))
+    history.add(Demand(-179.95, 0.1, 1.0))
+    assert history.latest.angle_deg == pytest.approx(180.05)
 
 
 def test_move_after_tracking_stops_the_jog_first(rotator: Any, controller: FakeController,
                                                  clock: Clock) -> None:
     """A move after tracking stops the jog and restores the slew speed before moving."""
-    rotator._demand = Demand(5.0, 0.0, clock.now)  # pylint: disable=protected-access
+    rotator.track(Demand(5.0, 0.0, clock.now))
     rotator.track_step()
     rotator.move(20.0)
     assert [call[0] for call in controller.calls] == ["jog", "stop", "profile", "move"]

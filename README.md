@@ -217,7 +217,18 @@ unwind and halt. Motion is refused while ELO or the abort input is active or the
 axis is off. The setup program runs a watchdog thread on the controller that
 stops the axis when the library's heartbeat has been silent for `watchdog_s`,
 so motion never outlives the host. `config/rot/rot.yaml` holds the scaling,
-limits and speeds. With
+limits and speeds.
+
+Tracking starts from any angle: while the target is more than `track_handover_s`
+away at slew speed the axis jogs at slew speed, then the tracking law (demand
+rate plus proportional and integral terms on the error) takes over. The mode is
+`acquiring` until the error has stayed within `track_tolerance_deg` for
+`track_settle_s`, then `tracking`. Demands are extrapolated by a quadratic
+through the last three; a jump over `max_track_step_deg` or a reversal restarts
+the fit. Non-finite, out-of-order or too fast demands are refused, and tracking
+faults after `demand_timeout_s` without one.
+
+With
 only the controller connected, `feedback: reference` reads the angle from the
 commanded position, and `rot_dryrun.dmc` sets axis B up to run its profile with
 zero output.

@@ -17,9 +17,18 @@ rotator:
   soft_max_deg: 260.0
   slew_speed_deg_s: 1.5
   acceleration_deg_s2: 0.5
+  # Fastest demand rate accepted, and the bound on the integral term
   max_track_speed_deg_s: 0.05
   track_gain_per_s: 0.5
+  track_integral_per_s2: 0.0
   track_tolerance_deg: 0.0028   # 10 arcsec
+  # Jog at slew speed while the target is more than this far away in time
+  track_handover_s: 3.0
+  # Time within tolerance before acquiring becomes tracking
+  track_settle_s: 3.0
+  # A demand this far off the extrapolation restarts it
+  max_track_step_deg: 0.27
+  demand_timeout_s: 180.0
   sector_input: 6
   # Dry run with only the controller connected: angle from the commanded position
   feedback: reference
