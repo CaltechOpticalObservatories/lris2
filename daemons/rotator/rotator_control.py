@@ -9,7 +9,7 @@ import math
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -24,6 +24,8 @@ WATCHDOG_TICK_S: Final = 0.1
 SETUP_TIMEOUT_S: Final = 10.0
 STOP_TIMEOUT_S: Final = 30.0
 WAIT_POLL_S: Final = 0.1
+# Demands in the quadratic extrapolation fit
+FIT_POINTS: Final = 3
 
 
 class Feedback(StrEnum):
@@ -39,6 +41,8 @@ class Mode(StrEnum):
 
     IDLE = "idle"
     MOVING = "moving"
+    # Tracking, but not yet settled within tolerance
+    ACQUIRING = "acquiring"
     TRACKING = "tracking"
     FAULT = "fault"
 
@@ -140,8 +144,15 @@ class RotatorConfig:  # pylint: disable=too-many-instance-attributes
     setup_label: str = "#setup"
     # Time without a host heartbeat after which the setup program's watchdog stops the axis
     watchdog_s: float = 2.0
-    # Farthest the track start may be from the current angle; slew first beyond it
-    track_capture_deg: float = 1.0
+    # Integral gain of the tracking law; 0 leaves it proportional
+    track_integral_per_s2: float = 0.0
+    # Tracking jogs at slew speed while the target is farther than this many seconds away
+    track_handover_s: float = 3.0
+    # Time within tolerance before acquiring becomes tracking
+    track_settle_s: float = 3.0
+    # A demand this far from the extrapolated angle restarts the extrapolation
+    max_track_step_deg: float = 0.27
+    demand_timeout_s: float = 180.0
     poll_s: float = 0.2
 
     @classmethod
@@ -166,6 +177,75 @@ class Demand:
         """Return the demand angle extrapolated to now"""
         return self.angle_deg + self.rate_deg_s * (now - self.timestamp)
 
+    def check(self, max_rate_deg_s: float) -> None:
+        """Raise RotatorError unless the demand is finite and no faster than the limit"""
+        if not all(map(math.isfinite, (self.angle_deg, self.rate_deg_s, self.timestamp))):
+            raise RotatorError(f"Demand {self} is not finite")
+        if abs(self.rate_deg_s) > max_rate_deg_s:
+            raise RotatorError(f"Demand rate {self.rate_deg_s} deg/s exceeds {max_rate_deg_s}")
+
+
+class DemandHistory:
+    """Recent demands on one continuous angle, extrapolated by a quadratic through them."""
+
+    def __init__(self, max_step_deg: float) -> None:
+        self._max_step_deg = max_step_deg
+        self._demands: list[Demand] = []
+
+    def __bool__(self) -> bool:
+        return bool(self._demands)
+
+    @property
+    def latest(self) -> Demand:
+        """The newest demand"""
+        return self._demands[-1]
+
+    def restart(self, demand: Demand) -> None:
+        """Forget earlier demands and start from one already on the continuous angle"""
+        self._demands = [demand]
+
+    def clear(self) -> None:
+        """Forget every demand"""
+        self._demands = []
+
+    def add(self, demand: Demand) -> None:
+        """Add a demand, unwrapped near the extrapolated angle; a jump or reversal restarts"""
+        latest = self.latest
+        if demand.timestamp <= latest.timestamp:
+            raise RotatorError(f"Demand at {demand.timestamp} is not newer than {latest.timestamp}")
+        predicted = self.angle(demand.timestamp)
+        demand = replace(demand, angle_deg=unwrap_near(demand.angle_deg, predicted))
+        step = demand.angle_deg - latest.angle_deg
+        previous = latest.angle_deg - self._demands[-2].angle_deg if len(self._demands) > 1 else 0.0
+        if abs(demand.angle_deg - predicted) > self._max_step_deg or step * previous < 0:
+            self._demands = [demand]
+        else:
+            self._demands = [*self._demands[1 - FIT_POINTS:], demand]
+
+    def angle(self, now: float) -> float:
+        """Return the demand angle extrapolated to now"""
+        return self._evaluate(now)[0]
+
+    def rate(self, now: float) -> float:
+        """Return the demand rate at now"""
+        return self._evaluate(now)[1]
+
+    def _evaluate(self, now: float) -> tuple[float, float]:
+        if len(self._demands) < FIT_POINTS:
+            return self.latest.at(now), self.latest.rate_deg_s
+        origin = self.latest.timestamp
+        times = [demand.timestamp - origin for demand in self._demands]
+        # Past one fit span ahead, continue linearly rather than follow the parabola
+        span = -times[0]
+        t = min(now - origin, span)
+        angle = rate = 0.0
+        for i, demand in enumerate(self._demands):
+            tj, tk = (times[j] for j in range(FIT_POINTS) if j != i)
+            denominator = (times[i] - tj) * (times[i] - tk)
+            angle += demand.angle_deg * (t - tj) * (t - tk) / denominator
+            rate += demand.angle_deg * (2 * t - tj - tk) / denominator
+        return angle + rate * (now - origin - t), rate
+
 
 @dataclass(frozen=True)
 class RotatorStatus:  # pylint: disable=too-many-instance-attributes
@@ -177,6 +257,7 @@ class RotatorStatus:  # pylint: disable=too-many-instance-attributes
     in_motion: bool
     in_tolerance: bool
     track_error_deg: float | None
+    demand_deg: float | None
     servo_on: bool
     elo_active: bool
     abort_active: bool
@@ -205,10 +286,12 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         self._lock = threading.Lock()
         self._mode = Mode.IDLE
         self._fault = ""
-        self._demand: Demand | None = None
-        # Multiple of 360 added to demands so tracking stays continuous across +/-180
-        self._demand_offset_deg = 0.0
+        self._demands = DemandHistory(config.max_track_step_deg)
         self._jogging = False
+        # Integral term of the tracking law, as a speed
+        self._integral_deg_s = 0.0
+        self._settled_since: float | None = None
+        self._last_step: float | None = None
         self._track_error_deg: float | None = None
         self._stop_tracking = threading.Event()
         self._tracker: threading.Thread | None = None
@@ -354,29 +437,26 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
             self._fault = ""
 
     def track(self, demand: Demand) -> None:
-        """Start following a demand, or update the one being followed"""
+        """Start following a demand from any angle, or update the one being followed"""
+        demand.check(self._config.max_track_speed_deg_s)
         state = self._check_safe()
         with self._lock:
-            if self._mode is Mode.TRACKING and self._demand is not None:
-                reference = self._demand.at(demand.timestamp) + self._demand_offset_deg
-                angle = demand.angle_deg
-                self._demand_offset_deg = unwrap_near(angle, reference) - angle
-                self._demand = demand
+            if self._mode in (Mode.ACQUIRING, Mode.TRACKING) and self._demands:
+                self._demands.add(demand)
                 return
-        current = self._angle_of(state)
         now = self._clock()
-        start = self.equivalent_in_limits(demand.at(now), current)
-        if abs(start - current) > self._config.track_capture_deg:
-            raise RotatorError(f"Track start {start:.4f} deg is {start - current:+.4f} deg away; "
-                               "slew first")
+        start = self.equivalent_in_limits(demand.at(now), self._angle_of(state))
         if not self._clear_watchdog():
             raise RotatorError("Controller rejected the watchdog reset")
         with self._lock:
-            self._demand_offset_deg = start - demand.at(now)
-            self._demand = demand
-            self._mode = Mode.TRACKING
+            self._demands.restart(replace(demand, angle_deg=demand.angle_deg + start
+                                          - demand.at(now)))
+            self._mode = Mode.ACQUIRING
             self._fault = ""
             self._jogging = False
+            self._integral_deg_s = 0.0
+            self._settled_since = None
+            self._last_step = None
         self._stop_tracking.clear()
         self._tracker = threading.Thread(target=self._track_loop, name="rotator-tracker",
                                          daemon=True)
@@ -392,20 +472,24 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
 
     def track_step(self) -> None:
         """Command one tracking speed update toward the demand"""
+        now = self._clock()
         with self._lock:
-            demand, offset = self._demand, self._demand_offset_deg
-        if demand is None:
-            return
-        target = demand.at(self._clock()) + offset
+            if not self._demands:
+                return
+            target, rate = self._demands.angle(now), self._demands.rate(now)
+            age = now - self._demands.latest.timestamp
+        if age > self._config.demand_timeout_s:
+            raise RotatorError(f"No tracking demand for {age:.0f} s")
         if not self._config.soft_min_deg <= target <= self._config.soft_max_deg:
             raise RotatorError(f"Track demand {target:.4f} deg reached the soft limit; unwind")
         state = self._axis_state()
         if self._jogging and not state.in_motion:
             raise RotatorError("Rotator stopped while tracking (watchdog, limit or abort)")
         error = target - self._angle_of(state)
-        limit = self._config.max_track_speed_deg_s
-        speed = max(-limit, min(limit, demand.rate_deg_s + self._config.track_gain_per_s * error))
-        counts = self._speed_counts(speed)
+        with self._lock:
+            elapsed = 0.0 if self._last_step is None else now - self._last_step
+            self._last_step = now
+        counts = self._speed_counts(self._track_speed(error, rate, elapsed))
         if self._jogging:
             sent = self._controller.set_jog_speed(self._config.axis, counts)
         else:
@@ -415,6 +499,28 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         with self._lock:
             self._jogging = True
             self._track_error_deg = error
+            self._settle(error, now)
+
+    def _track_speed(self, error: float, rate: float, elapsed: float) -> float:
+        config = self._config
+        if abs(error) > config.slew_speed_deg_s * config.track_handover_s:
+            self._integral_deg_s = 0.0
+            return math.copysign(config.slew_speed_deg_s, error)
+        limit = config.max_track_speed_deg_s
+        self._integral_deg_s = max(-limit, min(limit, self._integral_deg_s
+                                               + config.track_integral_per_s2 * error
+                                               * elapsed))
+        speed = rate + config.track_gain_per_s * error + self._integral_deg_s
+        return max(-config.slew_speed_deg_s, min(config.slew_speed_deg_s, speed))
+
+    def _settle(self, error: float, now: float) -> None:
+        if abs(error) > self._config.track_tolerance_deg:
+            self._mode = Mode.ACQUIRING
+            self._settled_since = None
+        elif self._settled_since is None:
+            self._settled_since = now
+        elif now - self._settled_since >= self._config.track_settle_s:
+            self._mode = Mode.TRACKING
 
     def _fail(self, reason: str) -> None:
         self._logger.error("Rotator fault: %s", reason)
@@ -431,7 +537,7 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
         self._tracker = None
         with self._lock:
             jogging = self._jogging
-            self._demand = None
+            self._demands.clear()
             self._jogging = False
             self._track_error_deg = None
         if jogging:
@@ -472,6 +578,7 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
             if self._mode is Mode.MOVING and not state.in_motion:
                 self._mode = Mode.IDLE
             error = self._track_error_deg
+            demand = self._demands.angle(self._clock()) if self._demands else None
             return RotatorStatus(
                 angle_deg=self._angle_of(state),
                 velocity_deg_s=self._config.direction * state.velocity
@@ -481,6 +588,7 @@ class Rotator:  # pylint: disable=too-many-instance-attributes
                 in_tolerance=error is not None
                 and math.fabs(error) <= self._config.track_tolerance_deg,
                 track_error_deg=error,
+                demand_deg=demand,
                 servo_on=not state.motor_off,
                 elo_active=bool(safety and safety.elo_active),
                 abort_active=bool(safety and safety.abort_input_active),
