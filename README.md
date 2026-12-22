@@ -196,13 +196,26 @@ them until csu-hardware restarts; settled values go into the config.
 The PLC program's source is `plc/MotionServer.st`. After editing it, run
 `python plc/gen_tc.py` to regenerate the object files in
 `plc/csu-motion-server/`, then `plc/setup-csu.ps1 -Activate` on the XAE PC to
-install and activate them. `-DriveBoxes` lists the XAE path of the drive box behind
-each NC axis, in axis order, so the PLC can link its EtherCAT state:
+install and activate them. The script turns on InfoData State for each drive box
+and links it into the PLC, so the PLC knows which drives are in OP.
+`-DriveBoxes` lists the XAE path of the drive box behind each NC axis, in axis
+order; the default matches the lab:
 
 ```powershell
-.\plc\setup-csu.ps1 -Solution <solution.sln> -Activate `
-    -DriveBoxes (1..23 | ForEach-Object { "Device 1 (EtherCAT)^Drive $_ (EPOS4)" })
+.\plc\setup-csu.ps1 -Solution <solution.sln> -Activate
 ```
+
+Activate the PLC before reinstalling csu-hardware on lris2-ethercat: its status
+reads need the program's `Sts.bOnline`.
+
+The EtherCAT layout in XAE:
+
+- One master, `Device 3 (EtherCAT)`, on the CX port `em0`.
+- Boxes `Drive 1 (EPOS4)` to `Drive 23 (EPOS4)` in one line in box order, with no
+  coupler or junctions. NC `Axis N` drives `Drive N`, which is bar CSU-(N-1).
+- All drives share the default sync unit.
+- CAPAROC channel 3 powers CSU-11 to CSU-16. Channel 4 must be on for the line
+  to reach OP.
 
 The browser demo in [`scripts/csu_demo`](scripts/csu_demo/README.md) drives the
 bars through `lris2.csu-hardware` and lays them out from the csu daemon's
