@@ -14,7 +14,7 @@ param(
     [string] $PlcProject = "Untitled1",
     [int] $AxisCount = 23,
     # XAE tree path under I/O Devices of the drive box behind each NC axis, in axis order
-    [string[]] $DriveBoxes = @(),
+    [string[]] $DriveBoxes = (1..$AxisCount | ForEach-Object { "Device 3 (EtherCAT)^Drive $_ (EPOS4)" }),
     [switch] $Activate
 )
 $ErrorActionPreference = "Stop"
