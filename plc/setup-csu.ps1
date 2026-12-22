@@ -4,9 +4,8 @@ Install the CSU motion server into a TwinCAT project through the Automation Inte
 
 .DESCRIPTION
 Opens the solution in a hidden TcXaeShell, replaces the PLC project's objects with
-the sources in csu-motion-server, builds, links GVL_Axes.AxisRef[N] to NC Axis N,
-turns on InfoData State for each of DriveBoxes, links GVL_Axes.aDriveState[N] to
-the InfoData State of DriveBoxes[N-1], and saves.
+the sources in csu-motion-server, builds, links GVL_Axes.AxisRef[N] to NC Axis N
+and GVL_Axes.aDriveState[N] to the InfoData State of DriveBoxes[N-1], and saves.
 With -Activate it also activates the configuration and starts the PLC with its boot
 project. Close TcXaeShell before running; both would edit the same files.
 #>
@@ -75,23 +74,6 @@ function Connect-Axes($sys, $instance) {
     Write-Output "linked AxisRef[1..$AxisCount] to NC Axis 1..$AxisCount"
 }
 
-function Enable-DriveStates($sys) {
-    $byHand = "turn on Include State in its Advanced Settings in XAE"
-    foreach ($box in $DriveBoxes) {
-        $item = $sys.LookupTreeItem("TIID^$box")
-        [xml] $doc = $item.ProduceXml()
-        $flags = $doc.SelectSingleNode("//*[@InfoDataAddr]")
-        if (-not $flags) { throw "$box shows no InfoData flags; $byHand" }
-        if ($flags.GetAttribute("InfoDataState") -eq "true") { continue }
-        $flags.SetAttribute("InfoDataState", "true")
-        $item.ConsumeXml($doc.OuterXml)
-        if (-not ([xml] $item.ProduceXml()).SelectSingleNode("//*[@InfoDataState='true']")) {
-            throw "$box did not take InfoDataState; $byHand"
-        }
-    }
-    Write-Output "turned on InfoData State for the $($DriveBoxes.Count) drive boxes"
-}
-
 function Connect-DriveStates($sys, $instance) {
     for ($n = 1; $n -le $AxisCount; $n++) {
         $box = $DriveBoxes[$n - 1]
@@ -112,7 +94,6 @@ try {
     Import-Sources $sys $base
     Assert-BuildClean $dte
     Connect-Axes $sys "TIPC^$PlcProject^$PlcProject Instance"
-    Enable-DriveStates $sys
     Connect-DriveStates $sys "TIPC^$PlcProject^$PlcProject Instance"
     $dte.ExecuteCommand("File.SaveAll")
     Write-Output "saved"
